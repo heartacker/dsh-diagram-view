@@ -32,7 +32,7 @@ const loadJson5 = () => require('./vendor.json5.cjs')
 const NS = 'diagram-view'
 
 /** Version reported by the diagnostics provider. */
-const PLUGIN_VERSION = '1.8.1'
+const PLUGIN_VERSION = '1.8.2'
 
 /** Slot-layer ids; fresh ids add layers beside Chat's math and diff layers. */
 const MERMAID_LAYER_ID = '@local/dsh-diagram-view/fence/mermaid'
@@ -1021,11 +1021,19 @@ window.__ModuleLoader__.load({
       math: MathFenceLayer,
     }
 
-    /** Selecting label text inside a diagram must not open the gallery. */
-    function diagramClickGuard(open) {
+    /**
+     * Double-clicking a diagram opens the gallery. The gesture inherently
+     * word-selects when it lands on text, so clear that selection instead of
+     * treating it as a text-selection attempt (the single-click era rule).
+     */
+    function diagramDoubleClick(open) {
       return () => {
-        const selection = typeof window.getSelection === 'function' ? window.getSelection() : null
-        if (selection !== null && selection.toString() !== '') return
+        try {
+          const selection = window.getSelection()
+          if (selection !== null && typeof selection.removeAllRanges === 'function') {
+            selection.removeAllRanges()
+          }
+        } catch { /* ignore */ }
         open()
       }
     }
@@ -1109,7 +1117,7 @@ window.__ModuleLoader__.load({
             className: 'dsh-diagram-view-diagram',
             role: 'img',
             'aria-label': t('diagram.label'),
-            onDoubleClick: diagramClickGuard(openGallery),
+            onDoubleClick: diagramDoubleClick(openGallery),
             dangerouslySetInnerHTML: { __html: state.svg },
           }),
         }),
@@ -1267,7 +1275,7 @@ window.__ModuleLoader__.load({
             className: 'dsh-diagram-view-diagram dsh-diagram-view-wave',
             role: 'img',
             'aria-label': t('wavedrom.label'),
-            onDoubleClick: diagramClickGuard(openGallery),
+            onDoubleClick: diagramDoubleClick(openGallery),
             dangerouslySetInnerHTML: { __html: state.svg },
           }),
         }),
@@ -1371,7 +1379,7 @@ window.__ModuleLoader__.load({
           className: 'dsh-diagram-view-math',
           role: 'math',
           'aria-label': t('gallery.kind.math'),
-          onDoubleClick: diagramClickGuard(openGallery),
+          onDoubleClick: diagramDoubleClick(openGallery),
         },
           createElement(FenceMathBlock, { code })),
       })
