@@ -32,7 +32,7 @@ const loadJson5 = () => require('./vendor.json5.cjs')
 const NS = 'diagram-view'
 
 /** Version reported by the diagnostics provider. */
-const PLUGIN_VERSION = '1.9.0'
+const PLUGIN_VERSION = '1.9.1'
 
 /** Slot-layer ids; fresh ids add layers beside Chat's math and diff layers. */
 const MERMAID_LAYER_ID = '@local/dsh-diagram-view/fence/mermaid'
@@ -811,7 +811,10 @@ const LAYER_CSS = `
 .dsh-diagram-view-frontmatter-source{margin:0;font-family:var(--ds-font-family-code);white-space:inherit}
 .dsh-diagram-view-raw{margin:0;padding:4px 0;white-space:pre-wrap;word-break:break-word;font-size:13px;line-height:1.6;color:var(--dsw-alias-label-primary)}
 .dsh-diagram-view-gallery{position:fixed;inset:0;z-index:calc(var(--dsh-dockkit-float-layer, 60) + 40);display:flex;flex-direction:column;pointer-events:auto;background:var(--dsw-alias-bg-overlay);color:var(--dsw-alias-label-primary);font-size:13px;padding-top:var(--dsh-windows-titlebar-height,0px)}
-.dsh-diagram-view-gallery-top{display:flex;align-items:center;gap:10px;padding:10px 14px}
+.dsh-diagram-view-gallery-top{display:flex;align-items:center;gap:10px;padding:10px 14px;transition:opacity .18s ease,transform .18s ease}
+.dsh-diagram-view-gallery[data-immersive="true"] .dsh-diagram-view-gallery-top{opacity:0;transform:translateY(-10px);pointer-events:none}
+.dsh-diagram-view-gallery-footer{transition:opacity .18s ease,transform .18s ease}
+.dsh-diagram-view-gallery[data-immersive="true"] .dsh-diagram-view-gallery-footer{opacity:0;transform:translateY(10px);pointer-events:none}
 .dsh-diagram-view-gallery-head{display:flex;align-items:center;gap:8px;flex:0 1 auto;min-width:0;max-width:52%;padding:5px 12px;background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-secondary,var(--dsw-alias-bg-layer-3));border-radius:8px;overflow:hidden}
 .dsh-diagram-view-gallery-kind{flex:0 0 auto;color:var(--dsw-alias-label-secondary);font-size:12.5px;white-space:nowrap}
 .dsh-diagram-view-gallery-title{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
@@ -1640,6 +1643,8 @@ window.__ModuleLoader__.load({
       const naturalRef = useRef({ width: 800, height: 600 })
       const [view, setView] = useState({ base: 1, zoom: 1, x: 0, y: 0 })
       const [panning, setPanning] = useState(false)
+      const [immersive, setImmersive] = useState(false)
+      const suppressClickRef = useRef(false)
       const [copyNote, setCopyNote] = useState(null)
       const dragRef = useRef(null)
       const rightDragRef = useRef(false)
@@ -1753,6 +1758,8 @@ window.__ModuleLoader__.load({
         if (drag.moved !== true
           && Math.abs(event.clientX - drag.startX) + Math.abs(event.clientY - drag.startY) > 4) {
           drag.moved = true
+          // The click a browser fires after this drag must not toggle chrome.
+          suppressClickRef.current = true
         }
         setView(prev => ({ ...prev, x: drag.originX + event.clientX - drag.startX, y: drag.originY + event.clientY - drag.startY }))
       }
@@ -1782,12 +1789,16 @@ window.__ModuleLoader__.load({
           return { ...prev, zoom: clampScale(Math.max(natural, 2)), x: 0, y: 0 }
         })
       }
-      // Clicking the dimmed area around the diagram closes the lightbox;
-      // clicks on the diagram itself and any pannable state do not.
+      // A clean single click on the stage toggles the chrome (immersive
+      // viewing); a click that ends a pan gesture never counts. Esc and the
+      // header's close button remain the ways out.
       const onStageClick = event => {
         if (event.target !== event.currentTarget) return
-        if (contentOverflows()) return
-        galleryActions.close()
+        if (suppressClickRef.current === true) {
+          suppressClickRef.current = false
+          return
+        }
+        setImmersive(prev => !prev)
       }
       const copySource = () => {
         const text = active.code ?? ''
@@ -1834,6 +1845,7 @@ window.__ModuleLoader__.load({
         'aria-modal': 'true',
         'aria-label': t('gallery.label'),
         tabIndex: -1,
+        'data-immersive': immersive === true ? 'true' : 'false',
         onKeyDown: onRootKeyDown,
       },
         createElement('div', { className: 'dsh-diagram-view-gallery-top' },
