@@ -4,14 +4,10 @@
 
 ## 高价值（下一步候选）
 
-- [ ] **画廊批量导出**
-  一键下载当前会话全部 SVG（逐个或 ZIP）、复制全部源码、导出单文件 HTML 相册（内嵌缩略图 + 翻页 + 键盘导航，可脱机分发）。
-- [ ] **图库面板打磨**
-  用 `useSessions` 标准钩子显示真实会话标题（取代现在的短 id）；按类型（mermaid / echarts / wavedrom / math / UML / dot / markmap / abc / smiles / image）筛选标签；每张卡片的复制 / 下载按钮。
-- [ ] **聊天图片进画廊**
-  注册 `conversation.chat.message.images` 槽（single，session 作用域）：消息里的图片组也能双击进画廊翻页、缩放 —— 与 ui-attachment 的 MessageImage / ImageGallery 对齐。搁置最久的大件。
-- [ ] **Mermaid 源码热编辑**
-  源码视图可编辑 → 防抖重渲染预览，改图不用重发消息。需要把 children（宿主代码块）替换为自绘 textarea。
+- [x] **画廊批量导出**（1.13.0）：⧉* 复制全部源码、⤓* 下载全部 SVG、▤ 导出单文件 HTML 相册（内嵌翻页，脱机可看）。
+- [x] **图库面板打磨**（1.13.0）：`useSessions` 真实会话标题（防御式解析，失败回退短 id）、类型筛选标签、卡片悬停 ⧉/⤓ 操作。
+- [x] **聊天图片进画廊**（1.13.0）：`conversation.chat.message.images` 槽 —— 授权 loader + 本地预览双臂，双击进画廊。
+- [x] **Mermaid 源码热编辑**（1.13.0）：源码视图即 textarea，600ms 防抖重渲；错误态同样可编辑（改好即恢复）。
 
 ## 体验打磨
 

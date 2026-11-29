@@ -50,7 +50,7 @@ function vizFor() {
 const NS = 'diagram-view'
 
 /** Version reported by the diagnostics provider. */
-const PLUGIN_VERSION = '1.12.0'
+const PLUGIN_VERSION = '1.13.0'
 
 /** Slot-layer ids; fresh ids add layers beside Chat's math and diff layers. */
 const MERMAID_LAYER_ID = '@local/dsh-diagram-view/fence/mermaid'
@@ -267,6 +267,7 @@ const DICTIONARIES = {
     'panel.search': '搜索图表…',
     'panel.empty': '还没有图表。在聊天或 .md 预览里渲染一个围栏，就会出现在这里。',
     'panel.session': '会话',
+    'library.all': '全部',
     'card.preview': '预览',
     'card.source': '源码',
     'gallery.close': '关闭画廊',
@@ -277,6 +278,9 @@ const DICTIONARIES = {
     'gallery.copied': '已复制',
     'gallery.copyFailed': '复制失败',
     'gallery.download': '下载 SVG',
+    'gallery.copyAll': '复制全部源码',
+    'gallery.downloadAll': '下载全部 SVG',
+    'gallery.exportAlbum': '导出 HTML 相册',
     'gallery.zoomIn': '放大',
     'gallery.zoomOut': '缩小',
     'gallery.zoomReset': '重置缩放',
@@ -335,6 +339,7 @@ const DICTIONARIES = {
     'panel.search': 'Search diagrams…',
     'panel.empty': 'No diagrams yet. Render a fence in chat or the .md preview and it lands here.',
     'panel.session': 'Session',
+    'library.all': 'All',
     'card.preview': 'Preview',
     'card.source': 'Source',
     'gallery.close': 'Close gallery',
@@ -345,6 +350,9 @@ const DICTIONARIES = {
     'gallery.copied': 'Copied',
     'gallery.copyFailed': 'Copy failed',
     'gallery.download': 'Download SVG',
+    'gallery.copyAll': 'Copy all sources',
+    'gallery.downloadAll': 'Download all SVGs',
+    'gallery.exportAlbum': 'Export HTML album',
     'gallery.zoomIn': 'Zoom in',
     'gallery.zoomOut': 'Zoom out',
     'gallery.zoomReset': 'Reset zoom',
@@ -973,6 +981,23 @@ const LAYER_CSS = `
 .dsh-diagram-view-library-meta{display:flex;flex-direction:column;gap:2px;padding:8px 10px 10px}
 .dsh-diagram-view-library-kind{color:var(--dsw-alias-label-secondary);font-size:11.5px}
 .dsh-diagram-view-library-card-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px;color:var(--dsw-alias-label-primary)}
+.dsh-diagram-view-library-filters{display:flex;flex-wrap:wrap;gap:6px;margin:-8px 0 14px}
+.dsh-diagram-view-library-chip{padding:4px 12px;border:1px solid var(--dsw-alias-border-l1);border-radius:99px;background:transparent;color:var(--dsw-alias-label-secondary);font-size:12px;cursor:pointer}
+.dsh-diagram-view-library-chip[data-active="true"]{border-color:var(--dsw-alias-brand-primary);color:var(--dsw-alias-brand-primary)}
+.dsh-diagram-view-library-note{margin:-6px 0 10px;font-size:12px;color:var(--dsw-alias-label-secondary)}
+.dsh-diagram-view-library-card{position:relative;cursor:pointer}
+.dsh-diagram-view-library-actions{position:absolute;top:6px;right:6px;display:flex;gap:4px;opacity:0;transition:opacity .15s}
+.dsh-diagram-view-library-card:hover .dsh-diagram-view-library-actions,.dsh-diagram-view-library-actions:focus-within{opacity:1}
+.dsh-diagram-view-library-action{width:26px;height:26px;display:flex;align-items:center;justify-content:center;border:1px solid var(--dsw-alias-border-l1);border-radius:7px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font-size:13px;cursor:pointer}
+.dsh-diagram-view-library-action:hover{border-color:var(--dsw-alias-brand-primary)}
+.dsh-diagram-view-source-edit{display:block;width:100%;min-height:140px;padding:10px 12px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);font:12.5px/1.55 ui-monospace,Consolas,monospace;resize:vertical}
+.dsh-diagram-view-source-edit:focus{outline:none;border-color:var(--dsw-alias-brand-primary)}
+.dsh-diagram-view-chat-images{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end;margin:6px 0}
+.dsh-diagram-view-chat-images[data-align="start"]{justify-content:flex-start}
+.dsh-diagram-view-chat-image{max-width:100%;width:240px;height:auto;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;cursor:zoom-in}
+.dsh-diagram-view-chat-images[data-compact="true"] .dsh-diagram-view-chat-image{width:120px}
+.dsh-diagram-view-chat-images[data-thumbnail="true"] .dsh-diagram-view-chat-image{width:56px;height:56px;object-fit:cover}
+.dsh-diagram-view-chat-image-pending{width:240px;height:150px;background:var(--dsw-alias-bg-layer-2)}
 .dsh-diagram-view-gallery-button{display:inline-flex;align-items:center;justify-content:center;min-width:30px;height:30px;padding:0 8px;border:1px solid var(--dsw-alias-border-l1);border-radius:7px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font-size:13px;line-height:1;cursor:pointer}
 .dsh-diagram-view-gallery-button:hover{background:var(--dsw-alias-bg-layer-2)}
 .dsh-diagram-view-gallery-button[disabled]{opacity:.45;cursor:default}
@@ -1217,31 +1242,41 @@ window.__ModuleLoader__.load({
       const diagramRef = useRef(null)
       const slot = useDiagramSlot()
       const renderedSvg = state.status === 'ok' ? state.svg : null
+      // Hot editing: the source view is a textarea; a debounced draft feeds
+      // the render pipeline so the preview follows along without resending.
+      const [renderCode, setRenderCode] = useState(code)
+      const [draft, setDraft] = useState(null)
+      useEffect(() => { setRenderCode(code); setDraft(null) }, [code])
+      useEffect(() => {
+        if (draft === null) return undefined
+        const timer = setTimeout(() => { setRenderCode(draft) }, 600)
+        return () => { clearTimeout(timer) }
+      }, [draft])
 
       useEffect(() => {
         if (streaming) {
           setState({ status: 'pending' })
           return undefined
         }
-        const key = cacheKey(scheme, code)
+        const key = cacheKey(scheme, renderCode)
         const cached = cacheRead(key)
         if (cached !== undefined) {
-          setState({ status: 'ok', svg: cached, code })
+          setState({ status: 'ok', svg: cached, code: renderCode })
           return undefined
         }
         // Keep the last-good SVG for this source while another color scheme
         // renders, so a theme switch never flashes the raw source.
-        setState(prev => (prev.status === 'ok' && prev.code === code ? prev : { status: 'pending' }))
+        setState(prev => (prev.status === 'ok' && prev.code === renderCode ? prev : { status: 'pending' }))
         let cancelled = false
         const diagramId = 'dsh-diagram-view-' + nextDiagramSeq()
         void (async () => {
           try {
-            const { svg, bindFunctions } = await mermaidFor(mermaidThemeFor(scheme)).render(diagramId, code)
+            const { svg, bindFunctions } = await mermaidFor(mermaidThemeFor(scheme)).render(diagramId, renderCode)
             if (cancelled) return
             cacheWrite(key, svg)
-            setState(bindFunctions === undefined ? { status: 'ok', svg, code } : { status: 'ok', svg, code, bindFunctions })
+            setState(bindFunctions === undefined ? { status: 'ok', svg, code: renderCode } : { status: 'ok', svg, code: renderCode, bindFunctions })
           } catch (error) {
-            if (!cancelled) setState({ status: 'error', message: describeError(error), code })
+            if (!cancelled) setState({ status: 'error', message: describeError(error), code: renderCode })
           } finally {
             // mermaid leaves its measuring element behind when render throws.
             const orphan = document.getElementById(diagramId)
@@ -1249,7 +1284,7 @@ window.__ModuleLoader__.load({
           }
         })()
         return () => { cancelled = true }
-      }, [code, streaming, scheme])
+      }, [renderCode, streaming, scheme])
 
       // Interactive labels (tooltips, task bounds) bind to the inserted nodes.
       useEffect(() => {
@@ -1257,14 +1292,23 @@ window.__ModuleLoader__.load({
         state.bindFunctions(diagramRef.current)
       }, [state])
 
-      useGalleryItem(sessionId, slot.id, renderedSvg, code, titleFromCode(code, 'mermaid') ?? t('gallery.kind.mermaid'), 'mermaid')
+      useGalleryItem(sessionId, slot.id, renderedSvg, renderCode, titleFromCode(renderCode, 'mermaid') ?? t('gallery.kind.mermaid'), 'mermaid')
 
       const openGallery = () => {
         if (state.status === 'ok' && sessionId !== undefined) galleryActions.open(sessionId, slot.id)
       }
 
       if (state.status === 'error') {
-        return createElement(ErrorCard, { t, text: t('render.failed'), message: state.message }, children)
+        // Broken sources stay editable: fix the code here and the debounced
+        // re-render picks it up without resending anything.
+        return createElement(ErrorCard, { t, text: t('render.failed'), message: state.message },
+          createElement('textarea', {
+            className: 'dsh-diagram-view-source-edit',
+            value: draft ?? renderCode,
+            spellCheck: false,
+            'aria-label': t('card.source'),
+            onChange: event => { setDraft(event.target.value) },
+          }))
       }
       if (streaming || state.status === 'pending') return children
       return createElement('div', { className: 'dsh-diagram-view' },
@@ -1276,8 +1320,14 @@ window.__ModuleLoader__.load({
           sourceView,
           onToggleSource: setSourceView,
           copyNote,
-          onCopySource: () => { copySource(code) },
-          content: sourceView === true ? children : createElement('div', {
+          onCopySource: () => { copySource(draft ?? renderCode) },
+          content: sourceView === true ? createElement('textarea', {
+            className: 'dsh-diagram-view-source-edit',
+            value: draft ?? renderCode,
+            spellCheck: false,
+            'aria-label': t('card.source'),
+            onChange: event => { setDraft(event.target.value) },
+          }) : createElement('div', {
             ref: diagramRef,
             className: 'dsh-diagram-view-diagram',
             role: 'img',
@@ -1360,6 +1410,55 @@ window.__ModuleLoader__.load({
           }),
         }),
       )
+    }
+
+    /** Trigger one browser download of a text blob. */
+    function triggerDownload(name, mime, content) {
+      if (typeof Blob === 'undefined' || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') return
+      const url = URL.createObjectURL(new Blob([content], { type: mime }))
+      const anchor = document.createElement('a')
+      anchor.href = url
+      anchor.download = name
+      anchor.click()
+      setTimeout(() => { URL.revokeObjectURL(url) }, 5000)
+    }
+
+    /** File-system-safe name piece for one gallery item. */
+    function fileNameFor(item, index) {
+      const base = (item.title ?? 'diagram').replace(/[\\/:*?"<>|\s]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40)
+      return (base === '' ? 'diagram' : base) + '-' + String(index + 1).padStart(2, '0') + '-' + (item.kind ?? 'svg')
+    }
+
+    /** Minimal HTML text escaping for the album export. */
+    function escapeHtml(value) {
+      return String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+    }
+
+    /** A single-file, offline-browsable album of every gallery item. */
+    function buildHtmlAlbum(items, t) {
+      const figures = items.map((item, index) =>
+        '<figure class="fig" data-i="' + index + '">' +
+        '<figcaption>' + escapeHtml((index + 1) + '. ' + (item.title ?? t('diagram.label'))) +
+        ' <span class="kind">' + escapeHtml(t('gallery.kind.' + (item.kind ?? 'mermaid'))) + '</span></figcaption>' +
+        '<div class="art">' + item.svg + '</div></figure>')
+      const pager = 'var figs=document.querySelectorAll(".fig");var i=0;function show(n){i=(n+figs.length)%figs.length;' +
+        'figs.forEach(function(f,j){f.style.display=j===i?"":"none"});' +
+        'document.getElementById("c").textContent=(i+1)+" / "+figs.length;}' +
+        'document.getElementById("p").onclick=function(){show(i-1)};' +
+        'document.getElementById("n").onclick=function(){show(i+1)};' +
+        'document.addEventListener("keydown",function(e){if(e.key==="ArrowLeft")show(i-1);if(e.key==="ArrowRight")show(i+1)});show(0);'
+      return '<!doctype html>\n<html lang="zh">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width,initial-scale=1">\n<title>' +
+        escapeHtml(t('gallery.label')) + '</title>\n<style>' +
+        'body{margin:0;background:#17181c;color:#e6e6e9;font:14px/1.6 system-ui,sans-serif;display:flex;flex-direction:column;min-height:100vh}' +
+        'main{flex:1;display:flex;align-items:center;justify-content:center;padding:24px}' +
+        '.fig{margin:0;max-width:min(92vw,1100px);text-align:center}.fig .art svg{max-width:100%;height:auto}.fig .art img{max-width:100%;height:auto}' +
+        'figcaption{color:#9aa0ab;margin-bottom:14px}.kind{border:1px solid #3a3d45;border-radius:99px;padding:1px 8px;font-size:12px;margin-left:6px}' +
+        'header{display:flex;align-items:center;gap:10px;padding:12px 18px;border-bottom:1px solid #2a2c33}' +
+        'button{background:#232530;color:#e6e6e9;border:1px solid #3a3d45;border-radius:8px;padding:6px 16px;font-size:15px;cursor:pointer}' +
+        '</style>\n</head>\n<body>\n<header><button id="p" aria-label="prev">&#8249;</button><span id="c"></span>' +
+        '<button id="n" aria-label="next">&#8250;</button><span style="flex:1"></span><span>' +
+        escapeHtml(t('gallery.label')) + '</span></header>\n<main>\n' + figures.join('\n') +
+        '\n</main>\n<script>' + pager + '</script>\n</body>\n</html>'
     }
 
     /**
@@ -1957,20 +2056,140 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * Message image groups in the chat flow. The host hands durable
+     * references (resolved through its authorized loader) plus local echo
+     * previews; we render the grid and register every image into the
+     * gallery, so a double-click pages through a conversation's pictures
+     * like any other diagram.
+     */
+    function ChatMessageImages({ images, loadImage, align, compact, thumbnail, sessionId, t = fallbackT }) {
+      const list = Array.isArray(images) ? images : []
+      const [urls, setUrls] = useState(() => list.map(() => null))
+      useEffect(() => {
+        let cancelled = false
+        setUrls(list.map(() => null))
+        list.forEach((source, index) => {
+          const preview = previewUrlOf(source)
+          if (preview !== null) {
+            setUrls(prev => { const next = [...prev]; next[index] = preview; return next })
+            return
+          }
+          if (typeof loadImage !== 'function') return
+          Promise.resolve().then(() => loadImage(source)).then(result => {
+            if (cancelled) return
+            const url = typeof result === 'string' ? result
+              : result !== null && typeof result === 'object' && typeof result.url === 'string' ? result.url
+              : null
+            if (url !== null) setUrls(prev => { const next = [...prev]; next[index] = url; return next })
+          }).catch(() => { /* one dead image never blocks the group */ })
+        })
+        return () => { cancelled = true }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+      }, [list.length, loadImage])
+      return createElement('div', {
+        className: 'dsh-diagram-view-chat-images',
+        'data-align': align === 'start' ? 'start' : 'end',
+        'data-compact': compact === true ? 'true' : 'false',
+        'data-thumbnail': thumbnail === true ? 'true' : 'false',
+      },
+        list.map((source, index) => createElement(ChatMessageImage, {
+          key: index,
+          url: urls[index],
+          source,
+          sessionId,
+          t,
+        })))
+    }
+
+    /** The preview arm of a message image source, when it has one. */
+    function previewUrlOf(source) {
+      if (source === null || typeof source !== 'object') return null
+      const preview = source.preview ?? source.echo ?? source.localUrl
+      if (typeof preview === 'string') return preview
+      if (preview !== null && typeof preview === 'object' && typeof preview.url === 'string') return preview.url
+      return null
+    }
+
+    /** One message image: loads, registers into the gallery, opens on dblclick. */
+    function ChatMessageImage({ url, source, sessionId, t }) {
+      const slot = useDiagramSlot()
+      const gallerySvg = typeof url === 'string' && url !== '' ? '<img alt="" loading="lazy" src="' + url + '">' : null
+      const name = typeof source === 'object' && source !== null
+        ? (source.name ?? source.alt ?? source.fileName ?? '')
+        : ''
+      useGalleryItem(sessionId, slot.id, gallerySvg, url ?? '', name === '' ? t('gallery.kind.image') : name, 'image')
+      const openGallery = () => {
+        if (gallerySvg !== null && sessionId !== undefined) galleryActions.open(sessionId, slot.id)
+      }
+      if (url === null) {
+        return createElement('div', { className: 'dsh-diagram-view-chat-image dsh-diagram-view-chat-image-pending', 'aria-hidden': 'true' })
+      }
+      return createElement('img', {
+        className: 'dsh-diagram-view-chat-image',
+        src: url,
+        alt: name,
+        loading: 'lazy',
+        onDoubleClick: diagramDoubleClick(openGallery),
+      })
+    }
+
+    /** Defensive session-title extraction from the workspace snapshot. */
+    function sessionTitlesFrom(snapshot) {
+      const map = new Map()
+      const push = entry => {
+        if (entry === null || typeof entry !== 'object') return
+        const id = entry.id ?? entry.sessionId ?? entry.session?.id
+        const title = entry.title ?? entry.name ?? entry.label ?? entry.header?.title
+        if (typeof id === 'string' && typeof title === 'string' && title !== '') map.set(id, title)
+      }
+      let list = null
+      if (Array.isArray(snapshot)) list = snapshot
+      else if (snapshot !== null && typeof snapshot === 'object') {
+        const raw = snapshot.sessions ?? snapshot.items ?? snapshot.sessionList
+        if (Array.isArray(raw)) list = raw
+        else if (raw !== null && typeof raw === 'object') {
+          list = typeof raw.values === 'function' && raw instanceof Map ? [...raw.values()] : Object.values(raw)
+        }
+      }
+      if (list !== null) for (const entry of list) push(entry)
+      return map
+    }
+
+    /**
      * The diagram library main panel: every diagram the running page has
-     * registered, grouped by session, searchable by title and source. One
-     * click opens the gallery overlay straight onto that diagram.
+     * registered, grouped by session (real titles when the workspace
+     * snapshot offers them), searchable, filterable by kind, and each card
+     * carries copy/download actions. One click opens the gallery overlay
+     * straight onto that diagram.
      */
     function DiagramLibraryPanel(props) {
       const t = props.t ?? fallbackT
       const state = useStoreValue(galleryStore)
       const [query, setQuery] = useState('')
+      const [kindFilter, setKindFilter] = useState(null)
+      const [copyNote, copySource] = useCopyNote()
+      // The standard sessions hook, called defensively: any shape we do not
+      // recognize simply falls back to short ids.
+      let sessionsSnapshot
+      try {
+        sessionsSnapshot = typeof props.useSessions === 'function' ? props.useSessions(s => s) : undefined
+      } catch { sessionsSnapshot = undefined }
+      const sessionTitles = useMemo(() => sessionTitlesFrom(sessionsSnapshot), [sessionsSnapshot])
+      const kinds = useMemo(() => {
+        const set = new Set()
+        for (const item of state.items) {
+          if (item.stale !== true) set.add(item.kind ?? 'mermaid')
+        }
+        return [...set].sort()
+      }, [state.items])
       const groups = useMemo(() => {
         const needle = query.trim().toLowerCase()
         const live = state.items.filter(item => item.stale !== true)
-        const filtered = needle === ''
-          ? live
-          : live.filter(item => ((item.title ?? '') + '\n' + (item.code ?? '')).toLowerCase().includes(needle))
+        const filtered = live.filter(item => {
+          if (kindFilter !== null && (item.kind ?? 'mermaid') !== kindFilter) return false
+          if (needle === '') return true
+          return ((item.title ?? '') + '\n' + (item.code ?? '')).toLowerCase().includes(needle)
+        })
         const bySession = new Map()
         for (const item of filtered) {
           const list = bySession.get(item.sessionId)
@@ -1978,7 +2197,7 @@ window.__ModuleLoader__.load({
           else list.push(item)
         }
         return [...bySession.entries()]
-      }, [state.items, query])
+      }, [state.items, query, kindFilter])
       const total = groups.reduce((sum, [, items]) => sum + items.length, 0)
 
       return createElement('div', { className: 'dsh-diagram-view-library' },
@@ -1993,6 +2212,23 @@ window.__ModuleLoader__.load({
             onChange: event => { setQuery(event.target.value) },
           }),
         ),
+        kinds.length <= 1 ? null : createElement('div', { className: 'dsh-diagram-view-library-filters', role: 'tablist' },
+          createElement('button', {
+            type: 'button',
+            className: 'dsh-diagram-view-library-chip',
+            'data-active': kindFilter === null ? 'true' : 'false',
+            onClick: () => { setKindFilter(null) },
+          }, t('library.all') + ' (' + String(state.items.filter(item => item.stale !== true).length) + ')'),
+          kinds.map(kind => createElement('button', {
+            key: kind,
+            type: 'button',
+            className: 'dsh-diagram-view-library-chip',
+            'data-active': kindFilter === kind ? 'true' : 'false',
+            onClick: () => { setKindFilter(kind) },
+          }, t('gallery.kind.' + kind))),
+        ),
+        copyNote === null ? null : createElement('div', { className: 'dsh-diagram-view-library-note' },
+          t(copyNote === 'copied' ? 'gallery.copied' : 'gallery.copyFailed')),
         total === 0
           ? createElement('div', { className: 'dsh-diagram-view-library-empty' }, t('panel.empty'))
           : groups.map(([sessionId, items]) => createElement('section', {
@@ -2000,15 +2236,22 @@ window.__ModuleLoader__.load({
               className: 'dsh-diagram-view-library-group',
             },
               createElement('h2', { className: 'dsh-diagram-view-library-group-title' },
-                t('panel.session'), ' ', sessionId.replace(/^session-/, '').slice(0, 8),
+                sessionTitles.get(sessionId) ?? (t('panel.session') + ' ' + sessionId.replace(/^session-/, '').slice(0, 8)),
                 createElement('span', { className: 'dsh-diagram-view-library-group-count' }, String(items.length))),
               createElement('div', { className: 'dsh-diagram-view-library-grid' },
-                items.map(item => createElement('button', {
+                items.map(item => createElement('div', {
                   key: item.id,
-                  type: 'button',
                   className: 'dsh-diagram-view-library-card',
+                  role: 'button',
+                  tabIndex: 0,
                   title: item.title ?? t('diagram.label'),
                   onClick: () => { galleryActions.open(item.sessionId, item.id) },
+                  onKeyDown: event => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault()
+                      galleryActions.open(item.sessionId, item.id)
+                    }
+                  },
                 },
                   createElement('div', {
                     className: 'dsh-diagram-view-library-thumb',
@@ -2020,6 +2263,25 @@ window.__ModuleLoader__.load({
                       t('gallery.kind.' + (item.kind ?? 'mermaid'))),
                     createElement('span', { className: 'dsh-diagram-view-library-card-title' },
                       item.title ?? t('diagram.label')),
+                  ),
+                  createElement('div', { className: 'dsh-diagram-view-library-actions' },
+                    createElement('button', {
+                      type: 'button',
+                      className: 'dsh-diagram-view-library-action',
+                      title: t('gallery.copySource'),
+                      onClick: event => { event.stopPropagation(); copySource(item.code ?? '') },
+                    }, '⧉'),
+                    typeof item.svg === 'string' && item.svg.startsWith('<svg')
+                      ? createElement('button', {
+                          type: 'button',
+                          className: 'dsh-diagram-view-library-action',
+                          title: t('gallery.download'),
+                          onClick: event => {
+                            event.stopPropagation()
+                            triggerDownload(fileNameFor(item, 0) + '.svg', 'image/svg+xml', item.svg)
+                          },
+                        }, '⤓')
+                      : null,
                   ),
                 )),
               ),
@@ -2639,6 +2901,22 @@ window.__ModuleLoader__.load({
           createElement('button', { type: 'button', className: 'dsh-diagram-view-gallery-button', 'aria-label': t('gallery.zoomReset'), title: t('gallery.zoomReset'), onClick: () => { setView(prev => ({ ...prev, zoom: prev.base > 0 ? 1 / prev.base : 1, x: 0, y: 0 })) } }, '1:1'),
           createElement('button', { type: 'button', className: 'dsh-diagram-view-gallery-button', onClick: copySource, title: t('gallery.copySource') }, t('gallery.copySource')),
           createElement('button', { type: 'button', className: 'dsh-diagram-view-gallery-button', onClick: downloadSvg, title: t('gallery.download') }, t('gallery.download')),
+          single ? null : createElement('button', { type: 'button', className: 'dsh-diagram-view-gallery-button', 'aria-label': t('gallery.copyAll'), title: t('gallery.copyAll'), onClick: () => {
+            const text = items.map(item => '### ' + (item.title ?? '') + ' [' + (item.kind ?? '') + ']\n' + (item.code ?? '')).join('\n\n')
+            if (navigator.clipboard !== undefined && typeof navigator.clipboard.writeText === 'function') {
+              navigator.clipboard.writeText(text).then(() => { setCopyNote('copied') }, () => { setCopyNote('failed') })
+            } else { setCopyNote('failed') }
+          } }, '⧉*'),
+          single ? null : createElement('button', { type: 'button', className: 'dsh-diagram-view-gallery-button', 'aria-label': t('gallery.downloadAll'), title: t('gallery.downloadAll'), onClick: () => {
+            items.forEach((item, index) => {
+              if (typeof item.svg === 'string' && item.svg.startsWith('<svg')) {
+                triggerDownload(fileNameFor(item, index) + '.svg', 'image/svg+xml', item.svg)
+              }
+            })
+          } }, '⤓*'),
+          single ? null : createElement('button', { type: 'button', className: 'dsh-diagram-view-gallery-button', 'aria-label': t('gallery.exportAlbum'), title: t('gallery.exportAlbum'), onClick: () => {
+            triggerDownload('diagrams-album.html', 'text/html', buildHtmlAlbum(items, t))
+          } }, '▤'),
           createElement('button', { type: 'button', className: 'dsh-diagram-view-gallery-button', 'aria-label': t('gallery.close'), title: t('gallery.close'), onClick: () => { galleryActions.close() } }, '✕'),
         ),
         createElement('div', {
@@ -2977,6 +3255,12 @@ window.__ModuleLoader__.load({
           order: 60,
           locale: NS,
         }, ChatAlertAdaptor)), 'diagram-view: chat alert adaptor')
+        // Message image groups: render them and register each picture into
+        // the gallery so conversations are browsable like diagrams.
+        ctx.effect(() => ctx.slots.inject('conversation.chat.message.images', () => ctx.slots.register({
+          name: 'conversation.chat.message.images',
+          locale: NS,
+        }, ChatMessageImages)), 'diagram-view: chat message images')
       },
     }
   },
