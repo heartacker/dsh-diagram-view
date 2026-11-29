@@ -56,7 +56,7 @@ meta 写法：语言行直接带类型，如 ```callout important`。
 标记写法：首行用 [!WARNING] / [!TIP] 等 Markdown 标记。
 ```
 
-### math 示例（1.6.0 起 `math` 围栏由插件接管）
+### math 示例（1.6.0 起由插件接管，1.7.0 起收进画廊）
 
 ```math
 \begin{aligned}
@@ -102,6 +102,7 @@ node gallery-test.mjs # 画廊交互流（点击打开、键盘翻页、缩略�
 
 ## 版本
 
+- **1.7.0** — 数学块进画廊：KaTeX 公式以 foreignObject 快照（实测尺寸 + 计算样式颜色/字号）注册为画廊条目；画廊标题栏学习 AionUi —— 左侧胶囊显示「类型标签 + 图表标题」，条目携带类型；下载 math SVG 时自动内嵌页面 KaTeX 样式。
 - **1.6.0** — 新增 `math` 围栏：委托平台 `FenceMathBlock`，聊天与 `.md` 预览同源渲染 LaTeX。
 - **1.5.0** — 包更名 `dsh-mermaid-view` → `dsh-diagram-view`；根因修复：echarts 快照 SVG 携带的内联 `position:absolute` 样式会逃出缩略图按钮、铺满画廊覆盖一切（快照净化 + CSS 双保险）。
 - 1.4.x — 窗口单例共享状态（热升级分裂修复）、stale 去重、DOM 快照探针、画廊 z-index、预览卡片禁点击等系列加固。

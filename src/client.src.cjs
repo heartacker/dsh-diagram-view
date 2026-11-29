@@ -32,7 +32,7 @@ const loadJson5 = () => require('./vendor.json5.cjs')
 const NS = 'diagram-view'
 
 /** Version reported by the diagnostics provider. */
-const PLUGIN_VERSION = '1.6.0'
+const PLUGIN_VERSION = '1.7.0'
 
 /** Slot-layer ids; fresh ids add layers beside Chat's math and diff layers. */
 const MERMAID_LAYER_ID = '@local/dsh-diagram-view/fence/mermaid'
@@ -171,6 +171,7 @@ const DICTIONARIES = {
     'callout.type.important': '重要',
     'callout.type.warning': '警告',
     'callout.type.caution': '当心',
+    'gallery.kind.math': '公式',
     'gallery.kind.mermaid': 'Mermaid 图',
     'gallery.kind.echarts': 'ECharts 图',
     'gallery.kind.wavedrom': 'WaveDrom 时序',
@@ -211,6 +212,7 @@ const DICTIONARIES = {
     'callout.type.important': 'Important',
     'callout.type.warning': 'Warning',
     'callout.type.caution': 'Caution',
+    'gallery.kind.math': 'Math',
     'gallery.kind.mermaid': 'Mermaid diagram',
     'gallery.kind.echarts': 'ECharts chart',
     'gallery.kind.wavedrom': 'WaveDrom timing',
@@ -753,6 +755,8 @@ const LAYER_CSS = `
 .dsh-diagram-view{margin:2px 0}
 .dsh-diagram-view-frame{position:relative;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-layer-1);padding:14px 16px;overflow-x:auto}
 .dsh-diagram-view-diagram{display:flex;cursor:zoom-in}
+.dsh-diagram-view-math{padding:8px 14px;overflow-x:auto;cursor:zoom-in}
+.dsh-diagram-view-math[data-card-open="false"]{cursor:default}
 .dsh-diagram-view-diagram[data-card-open="false"]{cursor:default}
 .dsh-diagram-view-diagram svg{margin:0 auto;flex:0 0 auto;height:auto}
 .dsh-diagram-view-echarts{flex:1 1 auto;min-width:0;height:${ECHARTS_HEIGHT}px;cursor:default}
@@ -786,6 +790,8 @@ const LAYER_CSS = `
 .dsh-diagram-view-raw{margin:0;padding:4px 0;white-space:pre-wrap;word-break:break-word;font-size:13px;line-height:1.6;color:var(--dsw-alias-label-primary)}
 .dsh-diagram-view-gallery{position:fixed;inset:0;z-index:calc(var(--dsh-dockkit-float-layer, 60) + 40);display:flex;flex-direction:column;pointer-events:auto;background:var(--dsw-alias-bg-overlay);color:var(--dsw-alias-label-primary);font-size:13px;padding-top:var(--dsh-windows-titlebar-height,0px)}
 .dsh-diagram-view-gallery-top{display:flex;align-items:center;gap:10px;padding:10px 14px}
+.dsh-diagram-view-gallery-head{display:flex;align-items:center;gap:8px;flex:0 1 auto;min-width:0;max-width:52%;padding:5px 12px;background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-secondary,var(--dsw-alias-bg-layer-3));border-radius:8px;overflow:hidden}
+.dsh-diagram-view-gallery-kind{flex:0 0 auto;color:var(--dsw-alias-label-secondary);font-size:12.5px;white-space:nowrap}
 .dsh-diagram-view-gallery-title{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
 .dsh-diagram-view-gallery-counter{flex:0 0 auto;color:var(--dsw-alias-label-secondary)}
 .dsh-diagram-view-gallery-spacer{flex:1 1 auto}
@@ -862,12 +868,12 @@ window.__ModuleLoader__.load({
      * refresh it in place on re-renders, and drop it when the card unmounts
      * (message scrolled out of the virtualized range).
      */
-    function useGalleryItem(sessionId, galleryId, svg, code, title) {
+    function useGalleryItem(sessionId, galleryId, svg, code, title, kind) {
       useEffect(() => {
         if (svg === null || sessionId === undefined) return undefined
-        galleryActions.register(sessionId, { id: galleryId, sessionId, svg, code, title })
+        galleryActions.register(sessionId, { id: galleryId, sessionId, svg, code, title, kind })
         return undefined
-      }, [svg, code, sessionId, galleryId, title])
+      }, [svg, code, sessionId, galleryId, title, kind])
       useEffect(() => () => { galleryActions.unregister(galleryId) }, [galleryId])
     }
 
@@ -1009,7 +1015,7 @@ window.__ModuleLoader__.load({
         state.bindFunctions(diagramRef.current)
       }, [state])
 
-      useGalleryItem(sessionId, slot.id, renderedSvg, code, titleFromCode(code, 'mermaid') ?? t('gallery.kind.mermaid'))
+      useGalleryItem(sessionId, slot.id, renderedSvg, code, titleFromCode(code, 'mermaid') ?? t('gallery.kind.mermaid'), 'mermaid')
 
       const openGallery = () => {
         if (state.status === 'ok' && sessionId !== undefined) galleryActions.open(sessionId, slot.id)
@@ -1107,7 +1113,7 @@ window.__ModuleLoader__.load({
         }
       }, [state.status, state.option, scheme])
 
-      useGalleryItem(sessionId, slot.id, gallerySvg, code, titleFromEchartsOption(state.status === 'ok' ? state.option : null) ?? t('gallery.kind.echarts'))
+      useGalleryItem(sessionId, slot.id, gallerySvg, code, titleFromEchartsOption(state.status === 'ok' ? state.option : null) ?? t('gallery.kind.echarts'), 'echarts')
 
       const openGallery = () => {
         if (state.status === 'ok' && sessionId !== undefined) galleryActions.open(sessionId, slot.id)
@@ -1155,7 +1161,7 @@ window.__ModuleLoader__.load({
         return undefined
       }, [code, streaming, slot.index])
 
-      useGalleryItem(sessionId, slot.id, state.status === 'ok' ? state.svg : null, code, titleFromCode(code, 'wavedrom') ?? t('gallery.kind.wavedrom'))
+      useGalleryItem(sessionId, slot.id, state.status === 'ok' ? state.svg : null, code, titleFromCode(code, 'wavedrom') ?? t('gallery.kind.wavedrom'), 'wavedrom')
 
       const openGallery = () => {
         if (state.status === 'ok' && sessionId !== undefined) galleryActions.open(sessionId, slot.id)
@@ -1206,18 +1212,77 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * Math fence: delegate to the platform's own FenceMathBlock (the chat
-     * package's KaTeX pipeline) with the LaTeX source. While streaming, or
-     * when the component is unavailable, keep the host's raw code block.
+     * Math fence: the platform's FenceMathBlock (KaTeX) renders the LaTeX.
+     * Once painted, a foreignObject snapshot — same document, so KaTeX's own
+     * stylesheet keeps styling the wrapped markup — registers the formula
+     * into the session gallery like any other diagram, measured to its
+     * natural size with generous padding for glyph overhangs.
      */
-    function MathFenceLayer({ code, streaming, children }) {
+    function MathFenceLayer({ code, streaming, children, sessionId, t = fallbackT, documentBody }) {
+      const slot = useDiagramSlot()
+      const wrapRef = useRef(null)
+      const [snapshot, setSnapshot] = useState(null)
+      const openGallery = () => {
+        if (sessionId !== undefined) galleryActions.open(sessionId, slot.id)
+      }
+      useGalleryItem(sessionId, slot.id, snapshot === null ? null : snapshot.svg, code, t('gallery.kind.math'), 'math')
+
+      useEffect(() => {
+        if (streaming) {
+          setSnapshot(null)
+          return undefined
+        }
+        let cancelled = false
+        const capture = () => {
+          if (cancelled || wrapRef.current === null) return
+          const target = wrapRef.current.querySelector('.katex-display') ?? wrapRef.current.querySelector('.katex')
+          if (target === null) return
+          const rect = target.getBoundingClientRect()
+          if (rect.width <= 0 || rect.height <= 0) return
+          const style = getComputedStyle(target)
+          // KaTeX sizes itself in em units; pin the measured font size so the
+          // snapshot never reflows to a different base inside the gallery.
+          const pad = 16
+          const w = Math.ceil(rect.width) + pad * 2
+          const h = Math.ceil(rect.height) + pad * 2
+          let html = target.outerHTML
+          // The page stylesheet gives the display wrapper a 1em vertical
+          // margin; the snapshot box already carries its own spacing.
+          html = html.replace('<span class="katex-display"', '<span class="katex-display" style="margin:0"')
+          const svg =
+            '<svg xmlns="http://www.w3.org/2000/svg" width="' + w + '" height="' + h + '" viewBox="0 0 ' + w + ' ' + h + '">'
+            + '<foreignObject x="0" y="0" width="' + w + '" height="' + h + '">'
+            + '<div xmlns="http://www.w3.org/1999/xhtml" style="color:' + style.color + ';font-size:' + style.fontSize
+            + ';width:' + w + 'px;height:' + h + 'px;display:flex;align-items:center;justify-content:center;overflow:hidden">'
+            + html
+            + '</div></foreignObject></svg>'
+          setSnapshot({ svg })
+        }
+        const timer = window.setTimeout(capture, 80)
+        return () => { cancelled = true; window.clearTimeout(timer) }
+      }, [code, streaming])
+
       if (streaming) return children
       const FenceMathBlock = primitivesModule === null ? undefined : primitivesModule.FenceMathBlock
       // A memo-wrapped export is an object, a plain one a function; accept both.
       const usable = typeof FenceMathBlock === 'function'
         || (typeof FenceMathBlock === 'object' && FenceMathBlock !== null)
       if (!usable) return children
-      return createElement(FenceMathBlock, { code })
+      return createElement(DiagramCard, {
+        t,
+        openGallery,
+        galleryId: slot.id,
+        content: createElement('div', {
+          ref: wrapRef,
+          className: 'dsh-diagram-view-math',
+          role: 'math',
+          'aria-label': t('gallery.kind.math'),
+          ...(documentBody === true
+            ? { 'data-card-open': 'false' }
+            : { onClick: diagramClickGuard(openGallery) }),
+        },
+          createElement(FenceMathBlock, { code })),
+      })
     }
 
     /** The never-blank fallback: an error note plus the raw file text. */
@@ -1487,8 +1552,28 @@ window.__ModuleLoader__.load({
           setCopyNote('failed')
         }
       }
+      // A math snapshot wraps KaTeX HTML; the page stylesheet styles it here
+      // but a standalone file needs the rules embedded to keep the layout.
+      const svgForDownload = () => {
+        if (active.kind !== 'math') return active.svg
+        let css = ''
+        try {
+          const chunks = []
+          for (const sheet of document.styleSheets) {
+            let rules
+            try { rules = [...sheet.cssRules] } catch { continue }
+            for (const rule of rules) {
+              if (rule.cssText.toLowerCase().includes('katex')) chunks.push(rule.cssText)
+            }
+          }
+          css = chunks.join('\n')
+        } catch { /* download the raw snapshot */ }
+        if (css === '') return active.svg
+        return active.svg.replace(/<svg\b([^>]*)>/i, (match, attrs) =>
+          '<svg' + attrs + '><style><![CDATA[' + css + ']]></style>')
+      }
       const downloadSvg = () => {
-        const blob = new Blob([active.svg], { type: 'image/svg+xml' })
+        const blob = new Blob([svgForDownload()], { type: 'image/svg+xml' })
         const url = URL.createObjectURL(blob)
         const anchor = document.createElement('a')
         anchor.href = url
@@ -1507,7 +1592,10 @@ window.__ModuleLoader__.load({
         onKeyDown: onRootKeyDown,
       },
         createElement('div', { className: 'dsh-diagram-view-gallery-top' },
-          createElement('span', { className: 'dsh-diagram-view-gallery-title', title: active.title ?? undefined }, active.title ?? t('diagram.label')),
+          createElement('div', { className: 'dsh-diagram-view-gallery-head' },
+            createElement('span', { className: 'dsh-diagram-view-gallery-kind' }, t('gallery.kind.' + (active.kind ?? 'mermaid'))),
+            createElement('span', { className: 'dsh-diagram-view-gallery-title', title: active.title ?? undefined }, active.title ?? t('diagram.label')),
+          ),
           single ? null : createElement('span', { className: 'dsh-diagram-view-gallery-counter' }, t('gallery.counter', { index: activeIndex + 1, total: items.length })),
           createElement('span', { className: 'dsh-diagram-view-gallery-spacer' }),
           copyNote === null ? null : createElement('span', { className: copyNote === 'copied' ? 'dsh-diagram-view-gallery-copied' : 'dsh-diagram-view-gallery-failed' }, t(copyNote === 'copied' ? 'gallery.copied' : 'gallery.copyFailed')),
@@ -1733,6 +1821,7 @@ window.__ModuleLoader__.load({
                     items: gallery.items.map(item => ({
                       id: item.id,
                       title: item.title,
+                      kind: item.kind ?? null,
                       stale: item.stale === true,
                       sessionId: item.sessionId,
                       svgLength: typeof item.svg === 'string' ? item.svg.length : 0,
