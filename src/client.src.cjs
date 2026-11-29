@@ -32,7 +32,7 @@ const loadJson5 = () => require('./vendor.json5.cjs')
 const NS = 'diagram-view'
 
 /** Version reported by the diagnostics provider. */
-const PLUGIN_VERSION = '1.9.6'
+const PLUGIN_VERSION = '1.9.7'
 
 /** Slot-layer ids; fresh ids add layers beside Chat's math and diff layers. */
 const MERMAID_LAYER_ID = '@local/dsh-diagram-view/fence/mermaid'
@@ -1818,6 +1818,12 @@ window.__ModuleLoader__.load({
         rightDragRef.current = false
         event.preventDefault()
       }
+      // Mouse back/forward side buttons page the gallery from anywhere in
+      // it, and swallow the browser's history navigation while open.
+      const onRootPointerDown = event => {
+        if (event.button === 3) { event.preventDefault(); goTo(activeIndex - 1) }
+        else if (event.button === 4) { event.preventDefault(); goTo(activeIndex + 1) }
+      }
       const onRootKeyDown = event => {
         if (event.key === 'Escape') { event.stopPropagation(); galleryActions.close() }
         else if (event.key === 'ArrowLeft' || event.key === 'a') goTo(activeIndex - 1)
@@ -1898,6 +1904,7 @@ window.__ModuleLoader__.load({
         'aria-label': t('gallery.label'),
         tabIndex: -1,
         'data-immersive': immersive === true ? 'true' : 'false',
+        onPointerDown: onRootPointerDown,
         onKeyDown: onRootKeyDown,
       },
         createElement('div', { className: 'dsh-diagram-view-gallery-top' },
