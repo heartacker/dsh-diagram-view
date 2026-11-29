@@ -50,7 +50,7 @@ function vizFor() {
 const NS = 'diagram-view'
 
 /** Version reported by the diagnostics provider. */
-const PLUGIN_VERSION = '1.13.0'
+const PLUGIN_VERSION = '1.14.0'
 
 /** Slot-layer ids; fresh ids add layers beside Chat's math and diff layers. */
 const MERMAID_LAYER_ID = '@local/dsh-diagram-view/fence/mermaid'
@@ -953,6 +953,14 @@ const LAYER_CSS = `
 .dsh-diagram-view-gallery-edge[data-near="true"]:not(:disabled){opacity:.85}
 .dsh-diagram-view-gallery-edge[data-near="true"]:hover{opacity:1;background:var(--dsw-alias-bg-layer-2)}
 .dsh-diagram-view-gallery-edge:disabled{opacity:0;pointer-events:none}
+@media (hover:none){.dsh-diagram-view-gallery-edge:not(:disabled){opacity:.85;width:40px;height:64px;font-size:22px}}
+@media (max-width:640px){
+.dsh-diagram-view-gallery-top{flex-wrap:wrap;row-gap:6px;padding:8px 10px}
+.dsh-diagram-view-gallery-button{padding:4px 8px;font-size:12px}
+.dsh-diagram-view-gallery-head{max-width:100%}
+.dsh-diagram-view-gallery-title{max-width:38vw}
+.dsh-diagram-view-gallery-nav{gap:6px}
+}
 .dsh-diagram-view-gallery-edge-prev{left:14px}
 .dsh-diagram-view-gallery-edge-next{right:14px}
 .dsh-diagram-view-gallery-canvas{width:max-content;transform-origin:center center}
@@ -2657,6 +2665,10 @@ window.__ModuleLoader__.load({
       const suppressClickRef = useRef(false)
       const [copyNote, setCopyNote] = useState(null)
       const dragRef = useRef(null)
+      // Touch gesture state: every finger on the stage, and the active pinch.
+      const pointersRef = useRef(null)
+      if (pointersRef.current === null) pointersRef.current = new Map()
+      const pinchRef = useRef(null)
       const rightDragRef = useRef(false)
       const single = items.length <= 1
       const effectiveScale = view.base * view.zoom
@@ -2746,20 +2758,49 @@ window.__ModuleLoader__.load({
           || naturalRef.current.height * effectiveScale > stage.clientHeight + 4
       }
       const onStagePointerDown = event => {
-        // Both buttons pan; a plain right-click without movement keeps the
-        // native context menu.
-        if ((event.button !== 0 && event.button !== 2) || !contentOverflows()) return
-        event.preventDefault()
-        try { event.currentTarget.setPointerCapture(event.pointerId) } catch { /* ignore */ }
-        setPanning(true)
-        dragRef.current = {
-          pointerId: event.pointerId,
-          startX: event.clientX,
-          startY: event.clientY,
-          originX: view.x,
-          originY: view.y,
-          right: event.button === 2,
-          moved: false,
+        if (event.button !== 0 && event.button !== 2) return
+        // Every stage finger joins the pinch map first.
+        pointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY })
+        if (pointersRef.current.size === 2) {
+          // A second finger ends any pan or swipe and starts a pinch.
+          dragRef.current = null
+          setPanning(false)
+          const points = [...pointersRef.current.values()]
+          pinchRef.current = {
+            startDist: Math.max(1, Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y)),
+            startZoom: view.zoom,
+          }
+          suppressClickRef.current = true
+          return
+        }
+        // Both buttons pan while the diagram overflows; a plain right-click
+        // without movement keeps the native context menu.
+        if (contentOverflows()) {
+          event.preventDefault()
+          try { event.currentTarget.setPointerCapture(event.pointerId) } catch { /* ignore */ }
+          setPanning(true)
+          dragRef.current = {
+            mode: 'pan',
+            pointerId: event.pointerId,
+            startX: event.clientX,
+            startY: event.clientY,
+            originX: view.x,
+            originY: view.y,
+            right: event.button === 2,
+            moved: false,
+          }
+          return
+        }
+        // A fitting diagram on a touch screen tracks a swipe instead: the
+        // horizontal verdict lands when the finger lifts.
+        if (event.pointerType === 'touch') {
+          dragRef.current = {
+            mode: 'swipe',
+            pointerId: event.pointerId,
+            startX: event.clientX,
+            startY: event.clientY,
+            moved: false,
+          }
         }
       }
       const onStagePointerMove = event => {
@@ -2769,11 +2810,23 @@ window.__ModuleLoader__.load({
           const stage = stageRef.current
           if (stage !== null) {
             const rect = stage.getBoundingClientRect()
-            const zone = event.clientX - rect.left < 110 ? 'prev'
-              : rect.right - event.clientX < 110 ? 'next'
+            const near = Math.min(110, Math.max(64, rect.width * 0.22))
+            const zone = event.clientX - rect.left < near ? 'prev'
+              : rect.right - event.clientX < near ? 'next'
               : null
             setEdgeZone(prev => (prev === zone ? prev : zone))
           }
+        }
+        if (pointersRef.current.has(event.pointerId)) {
+          pointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY })
+        }
+        if (pinchRef.current !== null && pointersRef.current.size >= 2) {
+          const points = [...pointersRef.current.values()]
+          const dist = Math.max(1, Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y))
+          const zoom = Math.min(GALLERY_MAX_SCALE, Math.max(GALLERY_MIN_SCALE,
+            pinchRef.current.startZoom * dist / pinchRef.current.startDist))
+          setView(prev => ({ ...prev, zoom, x: 0, y: 0 }))
+          return
         }
         const drag = dragRef.current
         if (drag === null || drag.pointerId !== event.pointerId) return
@@ -2783,16 +2836,29 @@ window.__ModuleLoader__.load({
           // The click a browser fires after this drag must not toggle chrome.
           suppressClickRef.current = true
         }
+        if (drag.mode === 'swipe') return
         setView(prev => ({ ...prev, x: drag.originX + event.clientX - drag.startX, y: drag.originY + event.clientY - drag.startY }))
       }
       const endPan = event => {
+        if (event !== undefined) pointersRef.current.delete(event.pointerId)
+        if (pointersRef.current.size < 2) pinchRef.current = null
         const drag = dragRef.current
         if (drag === null || (event !== undefined && drag.pointerId !== event.pointerId)) return
+        dragRef.current = null
+        setPanning(false)
+        if (drag.mode === 'swipe') {
+          const endX = event !== undefined ? event.clientX : drag.startX
+          const endY = event !== undefined ? event.clientY : drag.startY
+          const dx = endX - drag.startX
+          const dy = endY - drag.startY
+          if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+            goTo(dx < 0 ? activeIndex + 1 : activeIndex - 1)
+          }
+          return
+        }
         // Windows fires contextmenu after the right button lifts; remember a
         // genuine right-drag so the stage can swallow that menu.
         if (drag.right === true && drag.moved === true) rightDragRef.current = true
-        dragRef.current = null
-        setPanning(false)
       }
       const onStageContextMenu = event => {
         if (rightDragRef.current !== true) return
