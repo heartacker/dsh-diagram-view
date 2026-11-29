@@ -32,7 +32,7 @@ const loadJson5 = () => require('./vendor.json5.cjs')
 const NS = 'diagram-view'
 
 /** Version reported by the diagnostics provider. */
-const PLUGIN_VERSION = '1.10.0'
+const PLUGIN_VERSION = '1.10.1'
 
 /** Slot-layer ids; fresh ids add layers beside Chat's math and diff layers. */
 const MERMAID_LAYER_ID = '@local/dsh-diagram-view/fence/mermaid'
@@ -828,6 +828,18 @@ const LAYER_CSS = `
 .dsh-diagram-view-callout-title{margin-top:4px;font-weight:600}
 .dsh-diagram-view-callout-body{margin-top:4px;white-space:pre-wrap;word-break:break-word;font-size:13px;line-height:1.6;color:var(--dsw-alias-label-primary)}
 .dsh-diagram-view-callout[data-type="note"]{border-left-color:var(--dsw-alias-state-idle-primary)}
+.dsh-diagram-view-alert{margin:2px 0;padding:10px 14px;border:1px solid var(--dsw-alias-border-l1);border-left-width:3px;border-radius:8px;background:var(--dsw-alias-bg-layer-1)}
+.dsh-diagram-view-alert::before{display:block;font-weight:600;font-size:13px;margin-bottom:4px}
+.dsh-diagram-view-alert[data-dsh-alert="note"]{border-left-color:var(--dsw-alias-state-idle-primary)}
+.dsh-diagram-view-alert[data-dsh-alert="note"]::before{content:"ℹ " attr(data-dsh-alert-label);color:var(--dsw-alias-state-idle-primary)}
+.dsh-diagram-view-alert[data-dsh-alert="tip"]{border-left-color:var(--dsw-alias-state-success-primary)}
+.dsh-diagram-view-alert[data-dsh-alert="tip"]::before{content:"✔ " attr(data-dsh-alert-label);color:var(--dsw-alias-state-success-primary)}
+.dsh-diagram-view-alert[data-dsh-alert="important"]{border-left-color:var(--dsw-alias-brand-primary)}
+.dsh-diagram-view-alert[data-dsh-alert="important"]::before{content:"❗ " attr(data-dsh-alert-label);color:var(--dsw-alias-brand-primary)}
+.dsh-diagram-view-alert[data-dsh-alert="warning"]{border-left-color:var(--dsw-alias-state-warn-primary)}
+.dsh-diagram-view-alert[data-dsh-alert="warning"]::before{content:"⚠ " attr(data-dsh-alert-label);color:var(--dsw-alias-state-warn-primary)}
+.dsh-diagram-view-alert[data-dsh-alert="caution"]{border-left-color:var(--dsw-alias-state-danger-primary)}
+.dsh-diagram-view-alert[data-dsh-alert="caution"]::before{content:"⛔ " attr(data-dsh-alert-label);color:var(--dsw-alias-state-danger-primary)}
 .dsh-diagram-view-callout[data-type="note"] .dsh-diagram-view-callout-icon,.dsh-diagram-view-callout[data-type="note"] .dsh-diagram-view-callout-label{color:var(--dsw-alias-state-idle-primary)}
 .dsh-diagram-view-callout[data-type="tip"]{border-left-color:var(--dsw-alias-state-success-primary)}
 .dsh-diagram-view-callout[data-type="tip"] .dsh-diagram-view-callout-icon,.dsh-diagram-view-callout[data-type="tip"] .dsh-diagram-view-callout-label{color:var(--dsw-alias-state-success-primary)}
@@ -1694,6 +1706,61 @@ window.__ModuleLoader__.load({
       return out.join('\n')
     }
 
+    /**
+     * Chat-side GitHub alert adaptor. The host owns the chat markdown
+     * pipeline (plugins only see fences), so alerts typed as "> [!NOTE]"
+     * blockquotes reach the DOM as plain blockquotes. This always-mounted
+     * overlay renders nothing itself: a MutationObserver restyles those
+     * blockquotes in place - attributes, class and marker text only, never
+     * node structure, so React reconciliation stays intact and streaming
+     * re-renders simply get re-processed.
+     */
+    function ChatAlertAdaptor(props) {
+      const t = props.t ?? fallbackT
+      useEffect(() => {
+        if (typeof MutationObserver !== 'function' || typeof document === 'undefined' || document.body === null) return undefined
+        const MARKER = /^\s*\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][ \t]*\r?\n?/
+        const processQuote = quote => {
+          const first = quote.querySelector('p')
+          if (first === null || first.firstChild === null || typeof first.firstChild.data !== 'string') return
+          const match = MARKER.exec(first.firstChild.data)
+          if (match === null) return
+          const type = match[1].toLowerCase()
+          quote.setAttribute('data-dsh-alert', type)
+          quote.setAttribute('data-dsh-alert-label', t('callout.type.' + type))
+          quote.classList.add('dsh-diagram-view-alert')
+          first.firstChild.data = first.firstChild.data.slice(match[0].length)
+        }
+        const processRoot = root => {
+          if (root.tagName === 'BLOCKQUOTE') processQuote(root)
+          if (typeof root.querySelectorAll !== 'function') return
+          for (const quote of root.querySelectorAll('blockquote')) processQuote(quote)
+        }
+        processRoot(document.body)
+        const quoteOf = node => {
+          for (let el = node.parentElement; el !== null; el = el.parentElement) {
+            if (el.tagName === 'BLOCKQUOTE') return el
+          }
+          return null
+        }
+        const observer = new MutationObserver(records => {
+          for (const record of records) {
+            if (record.type === 'characterData') {
+              const quote = quoteOf(record.target)
+              if (quote !== null) processQuote(quote)
+              continue
+            }
+            for (const node of record.addedNodes) {
+              if (node.nodeType === 1) processRoot(node)
+            }
+          }
+        })
+        observer.observe(document.body, { childList: true, subtree: true, characterData: true })
+        return () => { observer.disconnect() }
+      }, [t])
+      return null
+    }
+
     /** The never-blank fallback: an error note plus the raw file text. */
     function documentFallback(text, note, t) {
       return createElement('div', { className: 'dsh-diagram-view-document', 'data-diagram-view-fallback': 'true' },
@@ -2376,6 +2443,14 @@ window.__ModuleLoader__.load({
           order: 50,
           locale: NS,
         }, GalleryOverlay))
+        // Chat alert adaptor: restyles "> [!NOTE]" blockquotes the host
+        // markdown pipeline renders plainly.
+        ctx.effect(() => ctx.slots.inject('shell.overlay', () => ctx.slots.register({
+          name: 'shell.overlay',
+          id: 'diagram-view.chat-alerts',
+          order: 60,
+          locale: NS,
+        }, ChatAlertAdaptor)), 'diagram-view: chat alert adaptor')
       },
     }
   },

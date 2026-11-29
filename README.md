@@ -13,7 +13,7 @@
 | ` ```wavedrom ` | 时序波，固定浅色面板（官方暗色皮肤对比度不足） |
 | ` ```plantuml ` / ` ```uml ` | **PlantUML UML 图**：源码经 `deflate-raw` 压缩 + PlantUML 字符表编码，由官方渲染服务出图（需联网；离线/失败回退源码块）；进卡片、进画廊 |
 | ` $$ … $$ ` 块级公式 | **双美元数学块**在 `.md` 预览中与 ` ```math ` 同款渲染（渲染前自动转写；代码围栏内的 `$$` 不受影响，未闭合块原样保留） |
-| `> [!NOTE]` 引用块 | **GitHub 风格 alert**（`[!NOTE/TIP/IMPORTANT/WARNING/CAUTION]` 开头的引用块）在 `.md` 预览中同样渲染为彩色提示块（渲染前自动转写为 callout 围栏） |
+| `> [!NOTE]` 引用块 | **GitHub 风格 alert**（`[!NOTE/TIP/IMPORTANT/WARNING/CAUTION]` 开头的引用块）：`.md` 预览走渲染前转写；**聊天**里由常驻 DOM 适配器就地美化（MutationObserver 只改属性/类名/标记文本，不动节点结构，流式重渲染自动重处理） |
 | ` ```math ` | LaTeX 公式，委托平台 `FenceMathBlock`（KaTeX 管线）渲染，聊天与预览同源 |
 
 流式输出期间显示原始代码块，消息停止流式后再渲染，避免半张图闪烁。每张卡片带交互头：**语言徽标、预览/源码切换、复制源码、画廊按钮；双击头部打开画廊**（交互集学习自 AionUi 的 inline block header）。
@@ -164,6 +164,7 @@ node gallery-test.mjs # 画廊交互流（点击打开、键盘翻页、缩略�
 
 ## 版本
 
+- **1.10.1** — 聊天里的 **GitHub 风格 alert 引用块**（`> [!NOTE]` 等）也能渲染了：宿主不开放聊天 markdown 文本层，插件改走 DOM 适配器 —— 常驻 overlay + MutationObserver 就地重排版引用块，不与 React reconciliation 冲突。
 - **1.10.0** — 新增 **PlantUML/UML** 支持（`​```plantuml` / `​```uml`）：官方渲染服务出图，无需 Java；`​```diagram` 注册为 mermaid 别名；预览端 fence 派发表补齐全部新键；测试的 MarkdownText 桩升级为真实围栏拆分派发（端到端断言 GitHub alert、`$$` 块与 callout 渲染）。
 - **1.9.8** — `.md` 预览支持双美元块级公式（`$$…$$`）：渲染前自动转写为 ` ```math ` 围栏；代码块内的 `$$` 不受影响，未闭合（流式中）块原样保留。
 - **1.9.6** — `.md` 预览支持 GitHub 风格 alert 引用块（`> [!NOTE]` 等）——渲染前自动转写为 callout 围栏，与 github.com 同款五色提示块。
