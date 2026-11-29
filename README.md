@@ -8,10 +8,10 @@
 
 | 围栏语言 | 说明 |
 | --- | --- |
-| ` ```mermaid ` | flowchart / sequence / gantt 等，跟随明暗主题重渲染 |
+| ` ```mermaid `（` ```diagram ` 别名同样识别） | flowchart / sequence / gantt 等，跟随明暗主题重渲染 |
 | ` ```echarts `（或 `echart` / `chart`） | JSON5 宽容解析（支持注释、尾逗号），**绝不执行代码**；跟随明暗主题 |
 | ` ```wavedrom ` | 时序波，固定浅色面板（官方暗色皮肤对比度不足） |
-| ` ```callout ` | 提示块：meta 写法 ` ```callout important `，或首行 `[!WARNING]` 标记 |
+| ` ```plantuml ` / ` ```uml ` | **PlantUML UML 图**：源码经 `deflate-raw` 压缩 + PlantUML 字符表编码，由官方渲染服务出图（需联网；离线/失败回退源码块）；进卡片、进画廊 |
 | ` $$ … $$ ` 块级公式 | **双美元数学块**在 `.md` 预览中与 ` ```math ` 同款渲染（渲染前自动转写；代码围栏内的 `$$` 不受影响，未闭合块原样保留） |
 | `> [!NOTE]` 引用块 | **GitHub 风格 alert**（`[!NOTE/TIP/IMPORTANT/WARNING/CAUTION]` 开头的引用块）在 `.md` 预览中同样渲染为彩色提示块（渲染前自动转写为 callout 围栏） |
 | ` ```math ` | LaTeX 公式，委托平台 `FenceMathBlock`（KaTeX 管线）渲染，聊天与预览同源 |
@@ -20,7 +20,7 @@
 
 ### 示例
 
-用工作区预览打开本文件，下面的围栏就是本插件的自演示（源码即所见）：
+用工作区预览打开本文件，下面的围栏就是本插件的自演示（源码即所见）。PlantUML 需要联网（渲染服务在远端），其余全部本地渲染：
 
 ```mermaid
 flowchart LR
@@ -72,6 +72,28 @@ e^{i\pi} + 1 = 0 \qquad \sum_{n=1}^{\infty} \frac{1}{n^2} = \frac{\pi^2}{6}
 $$
 
 行内写法：质能方程 $E = mc^2$；积分 $\int_0^1 x^2\,dx = \tfrac{1}{3}$；括号形式 \( \sqrt{a^2+b^2} \)。（行内与 `$$` 是否渲染取决于宿主的 Markdown 管线；`math` 围栏由本插件保证。）
+
+### PlantUML 示例（1.10.0 起，需联网）
+
+```plantuml
+@startuml
+Alice -> Bob: 认证请求
+Bob --> Alice: 认证响应
+Alice -> Bob: 数据请求
+Alice <-- Bob: 数据响应
+@enduml
+```
+
+```uml
+@startuml
+class DiagramPlugin {
+  +render(fence)
+  +openGallery(sessionId)
+}
+DiagramPlugin ..|> FenceLayer
+DiagramPlugin o-- Gallery
+@enduml
+```
 
 
 ### 2. 会话画廊
@@ -142,6 +164,7 @@ node gallery-test.mjs # 画廊交互流（点击打开、键盘翻页、缩略�
 
 ## 版本
 
+- **1.10.0** — 新增 **PlantUML/UML** 支持（`​```plantuml` / `​```uml`）：官方渲染服务出图，无需 Java；`​```diagram` 注册为 mermaid 别名；预览端 fence 派发表补齐全部新键；测试的 MarkdownText 桩升级为真实围栏拆分派发（端到端断言 GitHub alert、`$$` 块与 callout 渲染）。
 - **1.9.8** — `.md` 预览支持双美元块级公式（`$$…$$`）：渲染前自动转写为 ` ```math ` 围栏；代码块内的 `$$` 不受影响，未闭合（流式中）块原样保留。
 - **1.9.6** — `.md` 预览支持 GitHub 风格 alert 引用块（`> [!NOTE]` 等）——渲染前自动转写为 callout 围栏，与 github.com 同款五色提示块。
 - **1.9.5** — 键位定稿：`空格` 沉浸切换、`1` 还原 1:1、`W/S` 缩放、`A/D` 翻页；README 补全键鼠操作手册；近边才浮现的边缘翻页箭头。

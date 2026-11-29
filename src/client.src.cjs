@@ -32,7 +32,7 @@ const loadJson5 = () => require('./vendor.json5.cjs')
 const NS = 'diagram-view'
 
 /** Version reported by the diagnostics provider. */
-const PLUGIN_VERSION = '1.9.8'
+const PLUGIN_VERSION = '1.10.0'
 
 /** Slot-layer ids; fresh ids add layers beside Chat's math and diff layers. */
 const MERMAID_LAYER_ID = '@local/dsh-diagram-view/fence/mermaid'
@@ -50,6 +50,32 @@ const MATH_LAYER_ID = '@local/dsh-diagram-view/fence/math'
 
 /** Sidebar panel id shared by the panel-list icon and the main panel key. */
 const PANEL_ID = 'diagrams'
+
+/** Slot-layer id of the PlantUML fence. */
+const PLANTUML_LAYER_ID = '@local/dsh-diagram-view/fence/plantuml'
+
+/** Official rendering service; the fence only ever loads an <img> from it. */
+const PLANTUML_BASE = 'https://www.plantuml.com/plantuml/svg/'
+
+/**
+ * PlantUML's URL alphabet: raw-deflate bytes mapped 6 bits at a time onto
+ * 0-9A-Za-z-_ with zero padding for the final group. Byte-for-byte the
+ * encoding plantuml.com documents for /svg/{encoded} URLs.
+ */
+const PLANTUML_ALPHABET = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ-_'
+function plantumlEncode64(bytes) {
+  let out = ''
+  for (let i = 0; i < bytes.length; i += 3) {
+    const b1 = bytes[i]
+    const b2 = i + 1 < bytes.length ? bytes[i + 1] : 0
+    const b3 = i + 2 < bytes.length ? bytes[i + 2] : 0
+    out += PLANTUML_ALPHABET[b1 >> 2]
+      + PLANTUML_ALPHABET[((b1 & 0x3) << 4) | (b2 >> 4)]
+      + PLANTUML_ALPHABET[((b2 & 0xF) << 2) | (b3 >> 6)]
+      + PLANTUML_ALPHABET[b3 & 0x3F]
+  }
+  return out
+}
 
 /** Document-preview implementation id shared by metadata and the keyed body. */
 const DOCUMENT_MARKDOWN_ID = '@local/dsh-diagram-view/document/markdown'
@@ -175,6 +201,8 @@ const DICTIONARIES = {
     'callout.type.warning': '警告',
     'callout.type.caution': '当心',
     'gallery.kind.math': '公式',
+    'gallery.kind.plantuml': 'UML',
+    'plantuml.failed': 'PlantUML 渲染不可用：需要联网访问官方渲染服务。',
     'gallery.kind.mermaid': 'Mermaid 图',
     'gallery.kind.echarts': 'ECharts 图',
     'gallery.kind.wavedrom': 'WaveDrom 时序',
@@ -223,6 +251,8 @@ const DICTIONARIES = {
     'callout.type.warning': 'Warning',
     'callout.type.caution': 'Caution',
     'gallery.kind.math': 'Math',
+    'gallery.kind.plantuml': 'UML',
+    'plantuml.failed': 'PlantUML rendering unavailable: the official rendering service needs network access.',
     'gallery.kind.mermaid': 'Mermaid diagram',
     'gallery.kind.echarts': 'ECharts chart',
     'gallery.kind.wavedrom': 'WaveDrom timing',
@@ -783,6 +813,8 @@ const LAYER_CSS = `
 .dsh-diagram-view-card-body{padding:12px 14px;overflow-x:auto}
 .dsh-diagram-view-diagram{display:flex;cursor:zoom-in}
 .dsh-diagram-view-math{cursor:zoom-in}
+.dsh-diagram-view-plantuml{display:block;max-width:100%;height:auto;cursor:zoom-in}
+.dsh-diagram-view-gallery-canvas img,.dsh-diagram-view-gallery-thumb img,.dsh-diagram-view-library-thumb img{max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain;display:block;position:static!important}
 .dsh-diagram-view-diagram svg{margin:0 auto;flex:0 0 auto;height:auto}
 .dsh-diagram-view-echarts{flex:1 1 auto;min-width:0;height:${ECHARTS_HEIGHT}px;cursor:default}
 .dsh-diagram-view-echarts svg{margin:0;flex:none}
@@ -1049,12 +1081,15 @@ window.__ModuleLoader__.load({
     /** Fence-language dispatch for the document preview's markdown delegate. */
     const FENCE_RENDERERS = {
       mermaid: MermaidFenceLayer,
+      diagram: MermaidFenceLayer,
       echarts: EchartsFenceLayer,
       echart: EchartsFenceLayer,
       chart: EchartsFenceLayer,
       wavedrom: WavedromFenceLayer,
       callout: CalloutFenceLayer,
       math: MathFenceLayer,
+      plantuml: PlantUmlFenceLayer,
+      uml: PlantUmlFenceLayer,
     }
 
     /**
@@ -1155,6 +1190,77 @@ window.__ModuleLoader__.load({
             'aria-label': t('diagram.label'),
             onDoubleClick: diagramDoubleClick(openGallery),
             dangerouslySetInnerHTML: { __html: state.svg },
+          }),
+        }),
+      )
+    }
+
+    /**
+     * One PlantUML fence: UML sources cannot run in the browser, so the code
+     * is deflate-raw compressed with the platform's CompressionStream,
+     * encoded in PlantUML's alphabet, and rendered as an <img> from the
+     * official rendering server. Missing CompressionStream or a load error
+     * falls back to the source block with a note.
+     */
+    function PlantUmlFenceLayer({ code, streaming, children, sessionId, t = fallbackT }) {
+      const [state, setState] = useState({ status: 'pending' })
+      const [sourceView, setSourceView] = useState(false)
+      const [copyNote, copySource] = useCopyNote()
+      const slot = useDiagramSlot()
+
+      useEffect(() => {
+        if (streaming === true) {
+          setState({ status: 'pending' })
+          return undefined
+        }
+        if (typeof TextEncoder === 'undefined' || typeof CompressionStream === 'undefined') {
+          setState({ status: 'failed' })
+          return undefined
+        }
+        let cancelled = false
+        setState({ status: 'pending' })
+        let stream
+        try {
+          stream = new Blob([new TextEncoder().encode(code)]).stream()
+            .pipeThrough(new CompressionStream('deflate-raw'))
+        } catch (error) {
+          setState({ status: 'failed' })
+          return undefined
+        }
+        new Response(stream).arrayBuffer().then(buffer => {
+          if (cancelled) return
+          setState({ status: 'img', src: PLANTUML_BASE + plantumlEncode64(new Uint8Array(buffer)) })
+        }, () => { if (!cancelled) setState({ status: 'failed' }) })
+        return () => { cancelled = true }
+      }, [code, streaming])
+
+      const gallerySvg = state.status === 'img' ? '<img alt="plantuml" src="' + state.src + '">' : null
+      useGalleryItem(sessionId, slot.id, gallerySvg, code, titleFromCode(code, 'plantuml') ?? t('gallery.kind.plantuml'), 'plantuml')
+
+      const openGallery = () => {
+        if (state.status === 'img' && sessionId !== undefined) galleryActions.open(sessionId, slot.id)
+      }
+
+      if (streaming === true || state.status === 'pending') return children
+      if (state.status === 'failed') {
+        return createElement(ErrorCard, { t, text: t('plantuml.failed') }, children)
+      }
+      return createElement('div', { className: 'dsh-diagram-view' },
+        createElement(DiagramCard, {
+          t,
+          lang: 'plantuml',
+          openGallery,
+          galleryId: slot.id,
+          sourceView,
+          onToggleSource: setSourceView,
+          copyNote,
+          onCopySource: () => { copySource(code) },
+          content: sourceView === true ? children : createElement('img', {
+            className: 'dsh-diagram-view-plantuml',
+            src: state.src,
+            alt: t('diagram.label'),
+            onError: () => { setState({ status: 'failed' }) },
+            onDoubleClick: diagramDoubleClick(openGallery),
           }),
         }),
       )
@@ -2093,6 +2199,26 @@ window.__ModuleLoader__.load({
           id: MATH_LAYER_ID,
           locale: NS,
         }, MathFenceLayer))
+        // Generic "diagram" fences read as mermaid in the wild.
+        ctx.slots.inject('conversation.chat.markdown.fence', () => ctx.slots.register({
+          name: 'conversation.chat.markdown.fence',
+          key: 'diagram',
+          id: MERMAID_LAYER_ID,
+          locale: NS,
+        }, MermaidFenceLayer))
+        // PlantUML: server-rendered UML, also reachable via the uml alias.
+        ctx.slots.inject('conversation.chat.markdown.fence', () => ctx.slots.register({
+          name: 'conversation.chat.markdown.fence',
+          key: 'plantuml',
+          id: PLANTUML_LAYER_ID,
+          locale: NS,
+        }, PlantUmlFenceLayer))
+        ctx.slots.inject('conversation.chat.markdown.fence', () => ctx.slots.register({
+          name: 'conversation.chat.markdown.fence',
+          key: 'uml',
+          id: PLANTUML_LAYER_ID,
+          locale: NS,
+        }, PlantUmlFenceLayer))
         // The diagram library: an icon in the sidebar panel list (beside
         // Conversation / Schedules / Plugins) whose central panel browses
         // every registered diagram across sessions.
