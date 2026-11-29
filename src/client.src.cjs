@@ -32,7 +32,7 @@ const loadJson5 = () => require('./vendor.json5.cjs')
 const NS = 'diagram-view'
 
 /** Version reported by the diagnostics provider. */
-const PLUGIN_VERSION = '1.11.0'
+const PLUGIN_VERSION = '1.11.1'
 
 /** Slot-layer ids; fresh ids add layers beside Chat's math and diff layers. */
 const MERMAID_LAYER_ID = '@local/dsh-diagram-view/fence/mermaid'
@@ -2432,6 +2432,14 @@ window.__ModuleLoader__.load({
           key: PANEL_ID,
           locale: NS,
         }, DiagramLibraryPanel)), 'diagram-view: library panel')
+        // The session's View tab row (Chat | Trajectory | ...): the library
+        // joins as a view beside the shipped ones, to the right of Trajectory.
+        ctx.effect(() => ctx.slots.inject('conversation.view', () => ctx.slots.register({
+          name: 'conversation.view',
+          id: PANEL_ID,
+          order: 20,
+          label: () => boundT('panel.title'),
+        }, DiagramLibraryPanel)), 'diagram-view: library view tab')
         // Workspace file preview: a diagram-aware Markdown implementation
         // registered beside the builtin one. Extension priority wins the
         // automatic selection, and the builtin stays selectable in the
