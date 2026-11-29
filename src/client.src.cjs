@@ -32,7 +32,7 @@ const loadJson5 = () => require('./vendor.json5.cjs')
 const NS = 'diagram-view'
 
 /** Version reported by the diagnostics provider. */
-const PLUGIN_VERSION = '1.9.2'
+const PLUGIN_VERSION = '1.9.3'
 
 /** Slot-layer ids; fresh ids add layers beside Chat's math and diff layers. */
 const MERMAID_LAYER_ID = '@local/dsh-diagram-view/fence/mermaid'
@@ -822,8 +822,8 @@ const LAYER_CSS = `
 .dsh-diagram-view-gallery-spacer{flex:1 1 auto}
 .dsh-diagram-view-gallery-stage{flex:1 1 auto;min-height:0;display:flex;align-items:center;justify-content:center;overflow:hidden;position:relative;touch-action:none}
 .dsh-diagram-view-gallery-edge{position:absolute;top:50%;transform:translateY(-50%);z-index:2;width:44px;height:76px;display:flex;align-items:center;justify-content:center;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font-size:26px;line-height:1;cursor:pointer;opacity:0;transition:opacity .15s,background .15s}
-.dsh-diagram-view-gallery-stage:hover .dsh-diagram-view-gallery-edge:not(:disabled){opacity:.85}
-.dsh-diagram-view-gallery-edge:hover{opacity:1;background:var(--dsw-alias-bg-layer-2)}
+.dsh-diagram-view-gallery-edge[data-near="true"]:not(:disabled){opacity:.85}
+.dsh-diagram-view-gallery-edge[data-near="true"]:hover{opacity:1;background:var(--dsw-alias-bg-layer-2)}
 .dsh-diagram-view-gallery-edge:disabled{opacity:0;pointer-events:none}
 .dsh-diagram-view-gallery-edge-prev{left:14px}
 .dsh-diagram-view-gallery-edge-next{right:14px}
@@ -1650,6 +1650,7 @@ window.__ModuleLoader__.load({
       const [view, setView] = useState({ base: 1, zoom: 1, x: 0, y: 0 })
       const [panning, setPanning] = useState(false)
       const [immersive, setImmersive] = useState(false)
+      const [edgeZone, setEdgeZone] = useState(null)
       const suppressClickRef = useRef(false)
       const [copyNote, setCopyNote] = useState(null)
       const dragRef = useRef(null)
@@ -1759,6 +1760,18 @@ window.__ModuleLoader__.load({
         }
       }
       const onStagePointerMove = event => {
+        // Proximity reveal: only the edge the pointer actually approaches
+        // shows its chevron, not both on any stage hover.
+        {
+          const stage = stageRef.current
+          if (stage !== null) {
+            const rect = stage.getBoundingClientRect()
+            const zone = event.clientX - rect.left < 110 ? 'prev'
+              : rect.right - event.clientX < 110 ? 'next'
+              : null
+            setEdgeZone(prev => (prev === zone ? prev : zone))
+          }
+        }
         const drag = dragRef.current
         if (drag === null || drag.pointerId !== event.pointerId) return
         if (drag.moved !== true
@@ -1787,6 +1800,8 @@ window.__ModuleLoader__.load({
         if (event.key === 'Escape') { event.stopPropagation(); galleryActions.close() }
         else if (event.key === 'ArrowLeft' || event.key === 'a') goTo(activeIndex - 1)
         else if (event.key === 'ArrowRight' || event.key === 'd') goTo(activeIndex + 1)
+        else if (event.key === 'w') zoomBy(GALLERY_ZOOM_STEP)
+        else if (event.key === 's') zoomBy(-GALLERY_ZOOM_STEP)
       }
       const onStageDoubleClick = () => {
         setView(prev => {
@@ -1876,6 +1891,7 @@ window.__ModuleLoader__.load({
           onPointerMove: onStagePointerMove,
           onPointerUp: endPan,
           onPointerCancel: endPan,
+          onPointerLeave: () => { setEdgeZone(null) },
           onClick: onStageClick,
           onDoubleClick: onStageDoubleClick,
           onContextMenu: onStageContextMenu,
@@ -1892,6 +1908,7 @@ window.__ModuleLoader__.load({
           single ? null : createElement('button', {
             type: 'button',
             className: 'dsh-diagram-view-gallery-edge dsh-diagram-view-gallery-edge-prev',
+            'data-near': edgeZone === 'prev' ? 'true' : 'false',
             'aria-label': t('gallery.prev'),
             title: t('gallery.prev'),
             disabled: activeIndex <= 0,
@@ -1900,6 +1917,7 @@ window.__ModuleLoader__.load({
           single ? null : createElement('button', {
             type: 'button',
             className: 'dsh-diagram-view-gallery-edge dsh-diagram-view-gallery-edge-next',
+            'data-near': edgeZone === 'next' ? 'true' : 'false',
             'aria-label': t('gallery.next'),
             title: t('gallery.next'),
             disabled: activeIndex >= items.length - 1,
