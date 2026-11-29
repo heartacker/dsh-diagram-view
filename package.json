@@ -1,6 +1,6 @@
 {
   "name": "@local/dsh-diagram-view",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "private": true,
   "type": "module",
   "description": "Render mermaid code blocks in DSH conversations as SVG diagrams",

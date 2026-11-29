@@ -12,6 +12,7 @@
 | ` ```echarts `（或 `echart` / `chart`） | JSON5 宽容解析（支持注释、尾逗号），**绝不执行代码**；跟随明暗主题 |
 | ` ```wavedrom ` | 时序波，固定浅色面板（官方暗色皮肤对比度不足） |
 | ` ```callout ` | 提示块：meta 写法 ` ```callout important `，或首行 `[!WARNING]` 标记 |
+| ` ```math ` | LaTeX 公式，委托平台 `FenceMathBlock`（KaTeX 管线）渲染，聊天与预览同源 |
 
 流式输出期间显示原始代码块，消息停止流式后再渲染，避免半张图闪烁。
 
@@ -55,6 +56,21 @@ meta 写法：语言行直接带类型，如 ```callout important`。
 标记写法：首行用 [!WARNING] / [!TIP] 等 Markdown 标记。
 ```
 
+### math 示例（1.6.0 起 `math` 围栏由插件接管）
+
+```math
+\begin{aligned}
+  \nabla \cdot \mathbf{E} &= \frac{\rho}{\varepsilon_0} \\
+  \nabla \cdot \mathbf{B} &= 0
+\end{aligned}
+```
+
+$$
+e^{i\pi} + 1 = 0 \qquad \sum_{n=1}^{\infty} \frac{1}{n^2} = \frac{\pi^2}{6}
+$$
+
+行内写法：质能方程 $E = mc^2$；积分 $\int_0^1 x^2\,dx = \tfrac{1}{3}$；括号形式 \( \sqrt{a^2+b^2} \)。（行内与 `$$` 是否渲染取决于宿主的 Markdown 管线；`math` 围栏由本插件保证。）
+
 
 ### 2. 会话画廊
 
@@ -86,6 +102,7 @@ node gallery-test.mjs # 画廊交互流（点击打开、键盘翻页、缩略�
 
 ## 版本
 
+- **1.6.0** — 新增 `math` 围栏：委托平台 `FenceMathBlock`，聊天与 `.md` 预览同源渲染 LaTeX。
 - **1.5.0** — 包更名 `dsh-mermaid-view` → `dsh-diagram-view`；根因修复：echarts 快照 SVG 携带的内联 `position:absolute` 样式会逃出缩略图按钮、铺满画廊覆盖一切（快照净化 + CSS 双保险）。
 - 1.4.x — 窗口单例共享状态（热升级分裂修复）、stale 去重、DOM 快照探针、画廊 z-index、预览卡片禁点击等系列加固。
 - 1.0–1.3 — mermaid / 画廊 / echarts + wavedrom / callout / 工作区预览。

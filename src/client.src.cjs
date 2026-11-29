@@ -32,7 +32,7 @@ const loadJson5 = () => require('./vendor.json5.cjs')
 const NS = 'diagram-view'
 
 /** Version reported by the diagnostics provider. */
-const PLUGIN_VERSION = '1.5.0'
+const PLUGIN_VERSION = '1.6.0'
 
 /** Slot-layer ids; fresh ids add layers beside Chat's math and diff layers. */
 const MERMAID_LAYER_ID = '@local/dsh-diagram-view/fence/mermaid'
@@ -44,6 +44,9 @@ const OVERLAY_ID = 'diagram-view.gallery'
 
 /** Slot-layer id of the callout fence. */
 const CALLOUT_LAYER_ID = '@local/dsh-diagram-view/fence/callout'
+
+/** Slot-layer id of the math fence. */
+const MATH_LAYER_ID = '@local/dsh-diagram-view/fence/math'
 
 /** Document-preview implementation id shared by metadata and the keyed body. */
 const DOCUMENT_MARKDOWN_ID = '@local/dsh-diagram-view/document/markdown'
@@ -942,6 +945,7 @@ window.__ModuleLoader__.load({
       chart: EchartsFenceLayer,
       wavedrom: WavedromFenceLayer,
       callout: CalloutFenceLayer,
+      math: MathFenceLayer,
     }
 
     /** Selecting label text inside a diagram must not open the gallery. */
@@ -1199,6 +1203,21 @@ window.__ModuleLoader__.load({
         parsed.title === undefined ? null : createElement('div', { className: 'dsh-diagram-view-callout-title' }, parsed.title),
         parsed.body === '' ? null : createElement('div', { className: 'dsh-diagram-view-callout-body' }, parsed.body),
       )
+    }
+
+    /**
+     * Math fence: delegate to the platform's own FenceMathBlock (the chat
+     * package's KaTeX pipeline) with the LaTeX source. While streaming, or
+     * when the component is unavailable, keep the host's raw code block.
+     */
+    function MathFenceLayer({ code, streaming, children }) {
+      if (streaming) return children
+      const FenceMathBlock = primitivesModule === null ? undefined : primitivesModule.FenceMathBlock
+      // A memo-wrapped export is an object, a plain one a function; accept both.
+      const usable = typeof FenceMathBlock === 'function'
+        || (typeof FenceMathBlock === 'object' && FenceMathBlock !== null)
+      if (!usable) return children
+      return createElement(FenceMathBlock, { code })
     }
 
     /** The never-blank fallback: an error note plus the raw file text. */
@@ -1591,6 +1610,12 @@ window.__ModuleLoader__.load({
           id: CALLOUT_LAYER_ID,
           locale: NS,
         }, CalloutFenceLayer))
+        ctx.slots.inject('conversation.chat.markdown.fence', () => ctx.slots.register({
+          name: 'conversation.chat.markdown.fence',
+          key: 'math',
+          id: MATH_LAYER_ID,
+          locale: NS,
+        }, MathFenceLayer))
         // Workspace file preview: a diagram-aware Markdown implementation
         // registered beside the builtin one. Extension priority wins the
         // automatic selection, and the builtin stays selectable in the
