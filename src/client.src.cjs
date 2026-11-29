@@ -32,7 +32,7 @@ const loadJson5 = () => require('./vendor.json5.cjs')
 const NS = 'diagram-view'
 
 /** Version reported by the diagnostics provider. */
-const PLUGIN_VERSION = '1.9.4'
+const PLUGIN_VERSION = '1.9.5'
 
 /** Slot-layer ids; fresh ids add layers beside Chat's math and diff layers. */
 const MERMAID_LAYER_ID = '@local/dsh-diagram-view/fence/mermaid'
@@ -1803,9 +1803,12 @@ window.__ModuleLoader__.load({
         else if (event.key === 'w') zoomBy(GALLERY_ZOOM_STEP)
         else if (event.key === 's') zoomBy(-GALLERY_ZOOM_STEP)
         else if (event.key === ' ') {
-          // Official 1:1, promoted from the focus-leftover accident: same
-          // reset as the toolbar button, also defusing any focused button.
+          // Space toggles immersive, mirroring a stage click; preventDefault
+          // keeps any focused button from double-firing.
           event.preventDefault()
+          setImmersive(prev => !prev)
+        }
+        else if (event.key === '1') {
           setView(prev => ({ ...prev, zoom: prev.base > 0 ? 1 / prev.base : 1, x: 0, y: 0 }))
         }
       }
