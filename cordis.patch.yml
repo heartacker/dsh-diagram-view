@@ -1,0 +1,6 @@
+# The diagram-view bundle: one fence layer that renders mermaid code blocks
+# in the Chat flow as SVG diagrams. The Client half owns the rendering; the
+# Host half registers nothing.
+- insert:
+    - id: diagram-view
+      name: '@local/dsh-diagram-view'

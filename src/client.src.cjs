@@ -1,0 +1,1739 @@
+/**
+ * Client half of @local/dsh-diagram-view.
+ *
+ * Three contributions:
+ *
+ * 1. Language layers in the `conversation.chat.markdown.fence` Slot: fences
+ *    whose language word is `mermaid`, `echarts`/`echart`/`chart`, or
+ *    `wavedrom` render as diagrams once their document stops streaming. The
+ *    libraries are inlined by the build (see src/vendor.*.cjs and
+ *    ../mermaid-build) and materialize on the first diagram of each kind, so
+ *    registering this bundle at page boot stays cheap.
+ *
+ * 2. A session gallery in the style of AionUi's diagram gallery (Apache-2.0,
+ *    interaction reimplemented): every rendered diagram registers into a
+ *    session-scoped stream, and the ⤢ button on a card opens a frame-wide
+ *    overlay (the `shell.overlay` Slot) that pages through all of them like a
+ *    photo album — prev/next, thumbnail strip, zoom and pan, keyboard
+ *    navigation, copy source, and SVG download.
+ *
+ * 3. Theme following: mermaid and echarts re-render per light/dark scheme;
+ *    WaveDrom always uses its light skin on a light panel (its dark skin has
+ *    contrast problems, the same conclusion AionUi reached).
+ */
+
+/** Lazy access to the inlined builds; esbuild keeps these calls lazy. */
+const loadMermaid = () => require('./vendor.mermaid.cjs')
+const loadEcharts = () => require('./vendor.echarts.cjs')
+const loadWavedrom = () => require('./vendor.wavedrom.cjs')
+const loadJson5 = () => require('./vendor.json5.cjs')
+
+/** Locale namespace owned by this plugin. */
+const NS = 'diagram-view'
+
+/** Version reported by the diagnostics provider. */
+const PLUGIN_VERSION = '1.5.0'
+
+/** Slot-layer ids; fresh ids add layers beside Chat's math and diff layers. */
+const MERMAID_LAYER_ID = '@local/dsh-diagram-view/fence/mermaid'
+const ECHARTS_LAYER_ID = '@local/dsh-diagram-view/fence/echarts'
+const WAVEDROM_LAYER_ID = '@local/dsh-diagram-view/fence/wavedrom'
+
+/** Slot id of the gallery overlay entry in the frame-wide floating layer. */
+const OVERLAY_ID = 'diagram-view.gallery'
+
+/** Slot-layer id of the callout fence. */
+const CALLOUT_LAYER_ID = '@local/dsh-diagram-view/fence/callout'
+
+/** Document-preview implementation id shared by metadata and the keyed body. */
+const DOCUMENT_MARKDOWN_ID = '@local/dsh-diagram-view/document/markdown'
+
+/**
+ * Split a leading YAML frontmatter block from Markdown text, reimplemented
+ * after the shipped document preview's helper (same regex, same semantics:
+ * only an opening `---` on the first line counts, closed by `---` or `...`).
+ */
+const FRONTMATTER_PATTERN = /^\uFEFF?---[ \t]*\r?\n(?:([\s\S]*?)\r?\n)??(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/u
+function splitFrontmatter(text) {
+  const match = FRONTMATTER_PATTERN.exec(text)
+  if (match === null) return undefined
+  return { source: match[1] ?? '', body: text.slice(match[0].length) }
+}
+
+/** Whether a path is absolute in either spelling the Host accepts. */
+function isAbsoluteWorkspacePath(value) {
+  return value.startsWith('/') || /^[A-Za-z]:[/\\]/.test(value) || value.startsWith('\\\\')
+}
+
+/** Split a path into its directory prefix and final segment. */
+function pathPartsOf(value) {
+  const trimmed = value.replace(/[/\\]+$/, '')
+  if (trimmed === '') return { directory: '', name: value }
+  const cut = Math.max(trimmed.lastIndexOf('/'), trimmed.lastIndexOf('\\')) + 1
+  return { directory: trimmed.slice(0, cut), name: trimmed.slice(cut) }
+}
+
+/** Address a decoded absolute file path through the authenticated file route. */
+function fileMediaUrl(base, path) {
+  if ((!/^https?:/u.test(base) && !base.startsWith('dsh-app://app/')) || !isAbsoluteWorkspacePath(path)
+    || /^[/\\]{2}/u.test(path) || /[\u0000-\u001f\u007f]/u.test(path)) return undefined
+  return new URL('api/file?path=' + encodeURIComponent(path), base).href
+}
+
+/**
+ * Resolve one Markdown image destination beside the previewed file, through
+ * the same rules as the shipped preview: strip query/fragment, decode once,
+ * reject other protocols, join relative paths against the document's
+ * directory, and address absolute paths through the file route.
+ */
+function markdownImageUrl(base, documentPath, destination) {
+  const suffix = destination.search(/[?#]/u)
+  let path
+  try {
+    path = decodeURIComponent(suffix === -1 ? destination : destination.slice(0, suffix))
+  } catch {
+    return undefined
+  }
+  if (path.length === 0) return undefined
+  const windowsDrive = /^[a-z]:[/\\]/iu.test(path)
+  if (!windowsDrive && /^[a-z][a-z\d+.-]*:/iu.test(path)) return undefined
+  if (!isAbsoluteWorkspacePath(path)) {
+    if (documentPath === undefined) return undefined
+    path = pathPartsOf(documentPath).directory + path
+  }
+  return fileMediaUrl(base, path)
+}
+
+/** GitHub-alert callout types, in canonical form. */
+const CALLOUT_TYPES = ['note', 'tip', 'important', 'warning', 'caution']
+
+/** Accepted spellings beyond the canonical five (resolved to canonical). */
+const CALLOUT_ALIASES = { info: 'note', hint: 'tip', success: 'tip', warn: 'warning', danger: 'caution', error: 'caution' }
+
+/** Icon glyph per callout type (text glyphs, no icon assets bundled). */
+const CALLOUT_ICONS = { note: 'ℹ', tip: '✓', important: '❗', warning: '⚠', caution: '⛔' }
+
+/**
+ * Read one callout type word: `important`, `IMPORTANT`, or `[!IMPORTANT]`.
+ * Anything else (multi-word, empty) is not a type marker.
+ */
+function normalizeCalloutType(value) {
+  if (typeof value !== 'string') return undefined
+  const match = /^\[?\s*!?\s*([a-z]+)\s*\]?$/i.exec(value.trim())
+  if (match === null) return undefined
+  const word = match[1].toLowerCase()
+  return CALLOUT_TYPES.includes(word) ? word : CALLOUT_ALIASES[word]
+}
+
+/**
+ * Parse a callout fence: the type comes from the info string's meta word
+ * (` ```callout important `) or, failing that, from a leading `[!TYPE]`
+ * marker line in the body. A first line followed by a blank line is the
+ * title; the rest is the plain-text body.
+ */
+function parseCallout(code, meta) {
+  let type = normalizeCalloutType(meta)
+  let body = code.replace(/\r\n/g, '\n')
+  if (type === undefined) {
+    const lines = body.split('\n')
+    const first = normalizeCalloutType(lines[0])
+    if (first !== undefined) {
+      type = first
+      body = lines.slice(1).join('\n')
+    }
+  }
+  body = body.replace(/^\n+/, '')
+  const lines = body.split('\n')
+  const title = lines.length >= 2 && lines[1].trim() === '' && lines[0].trim() !== '' ? lines[0] : undefined
+  if (title !== undefined) body = lines.slice(1).join('\n').replace(/^\n+/, '')
+  return { type: type ?? 'note', title, body: body.trim() }
+}
+
+/** Card height for echarts containers (AionUi's default). */
+const ECHARTS_HEIGHT = 420
+
+/** Runtime dictionaries for the plugin's own namespace. */
+const DICTIONARIES = {
+  zh: {
+    'diagram.label': 'Mermaid 图表',
+    'render.failed': 'Mermaid 图表渲染失败',
+    'echarts.label': 'ECharts 图表',
+    'echarts.renderFailed': 'ECharts 图表渲染失败',
+    'echarts.invalid': '不是有效的 ECharts 配置对象（缺少 series/坐标轴等字段）',
+    'wavedrom.label': 'WaveDrom 时序图',
+    'wavedrom.renderFailed': 'WaveDrom 时序图渲染失败',
+    'wavedrom.invalid': '不是有效的 WaveJSON（缺少 signal/assign/reg 通道）',
+    'callout.type.note': '提示',
+    'callout.type.tip': '建议',
+    'callout.type.important': '重要',
+    'callout.type.warning': '警告',
+    'callout.type.caution': '当心',
+    'gallery.kind.mermaid': 'Mermaid 图',
+    'gallery.kind.echarts': 'ECharts 图',
+    'gallery.kind.wavedrom': 'WaveDrom 时序',
+    'document.markdown': 'Markdown（图表）',
+    'document.fallback': 'Markdown 预览渲染失败，已回退为纯文本',
+    'document.unavailable': '共享 Markdown 模块加载失败',
+    'document.code.copy': '复制',
+    'document.code.copied': '已复制',
+    'document.codeBlock': '代码块',
+    'document.codeWrap': '换行',
+    'document.codeUnwrap': '取消换行',
+    'document.footnotes': '脚注',
+    'gallery.label': '图表画廊',
+    'gallery.open': '在画廊中查看',
+    'gallery.close': '关闭画廊',
+    'gallery.counter': '{index} / {total}',
+    'gallery.prev': '上一张',
+    'gallery.next': '下一张',
+    'gallery.copySource': '复制源代码',
+    'gallery.copied': '已复制',
+    'gallery.copyFailed': '复制失败',
+    'gallery.download': '下载 SVG',
+    'gallery.zoomIn': '放大',
+    'gallery.zoomOut': '缩小',
+    'gallery.zoomReset': '重置缩放',
+  },
+  en: {
+    'diagram.label': 'Mermaid diagram',
+    'render.failed': 'Failed to render the Mermaid diagram',
+    'echarts.label': 'ECharts chart',
+    'echarts.renderFailed': 'Failed to render the ECharts chart',
+    'echarts.invalid': 'Not a valid ECharts option object (missing series/axis fields)',
+    'wavedrom.label': 'WaveDrom timing diagram',
+    'wavedrom.renderFailed': 'Failed to render the WaveDrom timing diagram',
+    'wavedrom.invalid': 'Not valid WaveJSON (missing signal/assign/reg lanes)',
+    'callout.type.note': 'Note',
+    'callout.type.tip': 'Tip',
+    'callout.type.important': 'Important',
+    'callout.type.warning': 'Warning',
+    'callout.type.caution': 'Caution',
+    'gallery.kind.mermaid': 'Mermaid diagram',
+    'gallery.kind.echarts': 'ECharts chart',
+    'gallery.kind.wavedrom': 'WaveDrom timing',
+    'document.markdown': 'Markdown (diagrams)',
+    'document.fallback': 'Markdown preview rendering failed; showing raw text',
+    'document.unavailable': 'The shared Markdown module failed to load',
+    'document.code.copy': 'Copy',
+    'document.code.copied': 'Copied',
+    'document.codeBlock': 'Code',
+    'document.codeWrap': 'Wrap',
+    'document.codeUnwrap': 'Unwrap',
+    'document.footnotes': 'Footnotes',
+    'gallery.label': 'Diagram gallery',
+    'gallery.open': 'Open in gallery',
+    'gallery.close': 'Close gallery',
+    'gallery.counter': '{index} / {total}',
+    'gallery.prev': 'Previous diagram',
+    'gallery.next': 'Next diagram',
+    'gallery.copySource': 'Copy source',
+    'gallery.copied': 'Copied',
+    'gallery.copyFailed': 'Copy failed',
+    'gallery.download': 'Download SVG',
+    'gallery.zoomIn': 'Zoom in',
+    'gallery.zoomOut': 'Zoom out',
+    'gallery.zoomReset': 'Reset zoom',
+  },
+}
+
+/** English fallback used only when the locale seat is somehow absent. */
+const fallbackT = key => DICTIONARIES.en[key] ?? key
+
+/** Bounded memoization of rendered SVG markup: color scheme + source → markup. */
+const SVG_CACHE_LIMIT = 48
+
+/**
+ * Cross-generation shared state. A hot upgrade can leave more than one
+ * materialized copy of this bundle alive on the same page; every copy must
+ * agree on one gallery store, one id sequence, and one render cache, or
+ * their diagram ids collide and the visible overlay reads another copy's
+ * items. The window object is the only identity shared across copies, so
+ * the singletons live there.
+ */
+const shared = typeof window === 'object' && window !== null
+  ? (window.__DSH_DIAGRAM_VIEW__ ??= {})
+  : {}
+shared.generations ??= []
+shared.generations.push({ version: PLUGIN_VERSION, at: new Date().toISOString() })
+shared.svgCache ??= new Map()
+shared.diagramSeq ??= 0
+const svgCache = shared.svgCache
+
+/** Monotonic source of unique diagram ids for one page, across copies. */
+const nextDiagramSeq = () => ++shared.diagramSeq
+
+/** Theme name last applied to the inlined mermaid library. */
+let appliedMermaidTheme = null
+
+/** Zoom bounds for the gallery overlay, mirroring AionUi's viewer. */
+const GALLERY_MIN_SCALE = 0.25
+const GALLERY_MAX_SCALE = 4
+const GALLERY_ZOOM_STEP = 0.25
+
+/** Clamp a gallery zoom factor to its bounds, rounded to two decimals. */
+const clampScale = scale => Math.min(GALLERY_MAX_SCALE, Math.max(GALLERY_MIN_SCALE, Math.round(scale * 100) / 100))
+
+/** The fit scale for one diagram inside the stage: never above natural size. */
+const fitScaleFor = (width, height, stage) =>
+  Math.min(1, (stage.clientWidth * 0.96) / width, (stage.clientHeight * 0.94) / height)
+
+/** Read one SVG's natural size: viewBox first, then pixel attributes. */
+function svgNaturalSize(svg) {
+  const viewBox = svg.getAttribute('viewBox')
+  if (viewBox !== null) {
+    const parts = viewBox.trim().split(/[\s,]+/).map(Number)
+    if (parts.length === 4 && parts.every(Number.isFinite) && parts[2] > 0 && parts[3] > 0) {
+      return { width: parts[2], height: parts[3] }
+    }
+  }
+  const width = Number(svg.getAttribute('width'))
+  const height = Number(svg.getAttribute('height'))
+  if (Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0) {
+    return { width, height }
+  }
+  if (typeof svg.getBBox === 'function') {
+    try {
+      const box = svg.getBBox()
+      if (box.width > 0 && box.height > 0) return { width: box.width, height: box.height }
+    } catch { /* fall through */ }
+  }
+  return { width: 800, height: 600 }
+}
+
+const cacheKey = (scheme, code) => scheme + '\u0000' + code
+
+function cacheRead(key) {
+  if (!svgCache.has(key)) return undefined
+  const value = svgCache.get(key)
+  svgCache.delete(key)
+  svgCache.set(key, value)
+  return value
+}
+
+function cacheWrite(key, value) {
+  svgCache.delete(key)
+  svgCache.set(key, value)
+  if (svgCache.size > SVG_CACHE_LIMIT) svgCache.delete(svgCache.keys().next().value)
+}
+
+/** Map the active host color scheme onto a mermaid theme. */
+function mermaidThemeFor(scheme) {
+  return scheme === 'dark' ? 'dark' : 'default'
+}
+
+/** Materialize mermaid and reconfigure it when the theme changed. */
+function mermaidFor(theme) {
+  const mermaid = loadMermaid()
+  if (theme !== appliedMermaidTheme) {
+    mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme })
+    appliedMermaidTheme = theme
+  }
+  return mermaid
+}
+
+/** One-line summary of a render failure. */
+function describeError(error) {
+  const message = error !== null && typeof error === 'object' && typeof error.message === 'string' && error.message !== '' ? error.message : String(error)
+  return message.length > 200 ? message.slice(0, 197) + '…' : message
+}
+
+/**
+ * A diagram's display title: the first meaningful source line, or undefined
+ * when every line is structural noise. Mermaid's first meaningful line is
+ * usually its diagram-type keyword ("flowchart LR", "sequenceDiagram"), which
+ * is not a title; WaveDrom opens with its `{ signal:` property line. Both
+ * fall through to the localized kind title at the call site.
+ */
+const MERMAID_KIND_LINE = /^(?:flowchart|graph|sequenceDiagram|classDiagram|stateDiagram(?:-v2)?|erDiagram|journey|gantt|pie|mindmap|timeline|gitGraph|quadrantChart|xychart(?:-beta)?|sankey(?:-beta)?|block-beta|requirementDiagram|packet|architecture-beta|C4Context|C4Container|C4Component|C4Dynamic|C4Deployment|userFlow)\b/i
+const WAVEDROM_PROPERTY_LINE = /^\{?\s*(?:signal|head|foot|config|edge|assign)\s*:/i
+function titleFromCode(code, kind) {
+  const line = code.split(/\r?\n/).map(part => part.trim()).find(part => {
+    if (part === '') return false
+    if (kind === 'wavedrom') {
+      if (part.startsWith('//')) return false
+      if (WAVEDROM_PROPERTY_LINE.test(part)) return false
+      return !/^[{}[\],]*$/.test(part)
+    }
+    if (part.startsWith('%%')) return false
+    if (MERMAID_KIND_LINE.test(part)) return false
+    return true
+  })
+  if (line === undefined) return undefined
+  return line.length > 48 ? line.slice(0, 48) + '…' : line
+}
+
+/** The display title of an echarts option: its title text, else undefined. */
+function titleFromEchartsOption(option) {
+  if (option === null || typeof option !== 'object') return undefined
+  const title = option.title
+  if (typeof title === 'string' && title !== '') return title.length > 48 ? title.slice(0, 48) + '…' : title
+  if (Array.isArray(title) && title.length > 0 && typeof title[0] === 'object' && title[0] !== null && typeof title[0].text === 'string' && title[0].text !== '') {
+    return title[0].text.length > 48 ? title[0].text.slice(0, 48) + '…' : title[0].text
+  }
+  if (typeof title === 'object' && title !== null && typeof title.text === 'string' && title.text !== '') {
+    return title.text.length > 48 ? title.text.slice(0, 48) + '…' : title.text
+  }
+  return undefined
+}
+
+/** A download-safe file stem for one diagram. */
+function fileStemFor(item) {
+  const raw = item.title ?? 'diagram'
+  const stem = raw.replace(/[^\p{L}\p{N}-]+/gu, '-').replace(/^-+|-+$/g, '')
+  return stem === '' ? 'diagram' : 'diagram-' + stem
+}
+
+/**
+ * Parse an echarts fence body into an option object. Tolerant like AionUi's
+ * parser — JSON5, an optional `var option =` assignment wrapper, and a
+ * first-{...}-block fallback — but never evaluates code.
+ */
+function parseEchartsOption(code) {
+  let cleaned = code.trim()
+  cleaned = cleaned.replace(/^(?:\s*\/\/[^\n]*\n|\s*\/\*[\s\S]*?\*\/\s*)*(?:const|let|var)?\s*\w+\s*=\s*/m, '')
+  cleaned = cleaned.replace(/export\s+default\s+\w+\s*;?$/, '')
+  cleaned = cleaned.trim().replace(/;+$/, '')
+  const JSON5 = loadJson5()
+  for (const candidate of [cleaned, extractBracesBlock(cleaned)]) {
+    if (candidate === null) continue
+    try {
+      const parsed = JSON5.parse(candidate)
+      if (isEchartsOptionObject(parsed)) return parsed
+    } catch { /* try the next candidate */ }
+  }
+  return null
+}
+
+/** The first `{...}` block of a cleaned option body, or null. */
+function extractBracesBlock(text) {
+  const first = text.indexOf('{')
+  const last = text.lastIndexOf('}')
+  if (first < 0 || last <= first) return null
+  return text.slice(first, last + 1)
+}
+
+/** Whether a parsed object resembles an echarts option (AionUi's key set). */
+function isEchartsOptionObject(value) {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false
+  const keys = ['series', 'xAxis', 'yAxis', 'dataset', 'options', 'geo', 'radar', 'polar', 'angleAxis', 'radiusAxis', 'grid', 'timeline', 'title', 'legend', 'tooltip']
+  return keys.some(key => key in value)
+}
+
+/**
+ * Normalize an echarts option to avoid common visual glitches, following
+ * AionUi's findings: contain axis labels, keep title and legend apart, and
+ * center pie/funnel charts below their title.
+ */
+function normalizeEchartsOption(rawOption) {
+  const option = { ...rawOption }
+  const hasCartesian = Boolean(option.xAxis || option.yAxis)
+  const hasTitle = Boolean(option.title)
+  const hasLegend = Boolean(option.legend)
+
+  if (hasTitle && hasLegend) {
+    if (Array.isArray(option.legend)) {
+      option.legend = option.legend.map(item => (item !== null && typeof item === 'object' && !('top' in item) && !('bottom' in item) && !('y' in item) ? { ...item, top: 46 } : item))
+    } else if (typeof option.legend === 'object' && option.legend !== null && !('top' in option.legend) && !('bottom' in option.legend) && !('y' in option.legend)) {
+      option.legend = { ...option.legend, top: 46 }
+    }
+  }
+
+  if (hasCartesian) {
+    const defaultTop = hasTitle && hasLegend ? 88 : hasTitle ? 68 : hasLegend ? 52 : 32
+    if (option.grid === undefined) {
+      option.grid = { containLabel: true, left: '3%', right: '4%', bottom: '5%', top: defaultTop }
+    } else if (Array.isArray(option.grid)) {
+      option.grid = option.grid.map(g => (g !== null && typeof g === 'object' ? { containLabel: true, top: g.top ?? defaultTop, ...g } : g))
+    } else if (typeof option.grid === 'object' && option.grid !== null) {
+      option.grid = { containLabel: true, top: option.grid.top ?? defaultTop, ...option.grid }
+    }
+  }
+
+  if (hasTitle && !hasCartesian && Array.isArray(option.series)) {
+    option.series = option.series.map(s => {
+      if (s !== null && typeof s === 'object' && (s.type === 'pie' || s.type === 'funnel' || s.type === 'sunburst') && !('center' in s) && !('top' in s)) {
+        return { ...s, center: ['50%', '56%'] }
+      }
+      return s
+    })
+  }
+
+  return option
+}
+
+/**
+ * Make an echarts SVG self-contained for the gallery: echarts emits fixed
+ * width/height attributes without a viewBox (swap them for a viewBox so it
+ * scales), and renders theme-colored text on a transparent background (bake
+ * the matching backdrop in so a dark chart stays legible anywhere).
+ */
+function echartsSvgForGallery(svg, dark) {
+  const match = /<svg\b([^>]*)>/i.exec(svg)
+  if (match === null) return svg
+  const attrs = match[1]
+  let x = 0
+  let y = 0
+  let w = NaN
+  let h = NaN
+  const viewBox = /viewBox\s*=\s*("([^"]*)"|'([^']*)')/i.exec(attrs)
+  if (viewBox !== null) {
+    const parts = (viewBox[2] ?? viewBox[3]).trim().split(/[\s,]+/).map(Number)
+    if (parts.length === 4 && parts.every(Number.isFinite)) { x = parts[0]; y = parts[1]; w = parts[2]; h = parts[3] }
+  } else {
+    const width = /\bwidth\s*=\s*("([^"]*)"|'([^']*)')/i.exec(attrs)
+    const height = /\bheight\s*=\s*("([^"]*)"|'([^']*)')/i.exec(attrs)
+    w = Number(width === null ? NaN : width[2] ?? width[3])
+    h = Number(height === null ? NaN : height[2] ?? height[3])
+  }
+  if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) return svg
+  // Strip the inline style too: echarts emits position:absolute;left:0;top:0
+  // sizing so the svg fills its chart container. Inside a gallery thumbnail
+  // (a static, overflow-clipped button) that style would instead resolve
+  // against the fixed gallery root and paint the snapshot over the overlay.
+  const cleaned = attrs
+    .replace(/\s*(width|height|viewBox)\s*=\s*("[^"]*"|'[^']*')/gi, '')
+    .replace(/\s*style\s*=\s*("[^"]*"|'[^']*')/gi, '')
+  const fill = dark ? '#100c2a' : '#ffffff'
+  const rect = '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" fill="' + fill + '"/>'
+  return '<svg' + cleaned + ' viewBox="' + x + ' ' + y + ' ' + w + ' ' + h + '">' + rect + svg.slice(match.index + match[0].length)
+}
+
+/** Bake an opaque backdrop rect into an SVG that draws dark strokes. */
+function withBakedBackdrop(svg, fill) {
+  const match = /<svg\b([^>]*)>/i.exec(svg)
+  if (match === null) return svg
+  const viewBox = /viewBox\s*=\s*("([^"]*)"|'([^']*)')/i.exec(match[1])
+  const parts = viewBox === null ? null : (viewBox[2] ?? viewBox[3]).trim().split(/[\s,]+/).map(Number)
+  if (parts === null || parts.length !== 4 || !parts.every(Number.isFinite) || parts[2] <= 0 || parts[3] <= 0) return svg
+  const rect = '<rect x="' + parts[0] + '" y="' + parts[1] + '" width="' + parts[2] + '" height="' + parts[3] + '" fill="' + fill + '"/>'
+  return svg.slice(0, match.index + match[0].length) + rect + svg.slice(match.index + match[0].length)
+}
+
+/**
+ * Render WaveJSON source into an SVG string. Lenient parsing (JSON5, the
+ * parser the official editor uses) so comments and trailing commas still
+ * render; anything without signal/assign/reg lanes is rejected.
+ */
+function renderWavedromSvg(code, index) {
+  const parsed = loadJson5().parse(code.trim())
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null
+  if (!Array.isArray(parsed.signal) && !Array.isArray(parsed.assign) && !Array.isArray(parsed.reg)) return null
+  const { wavedrom, skin } = loadWavedrom()
+  return wavedrom.onml.stringify(wavedrom.renderAny(index, parsed, skin))
+}
+
+/** Minimal observable store; the gallery state is plugin-wide and plain. */
+function createStore(initial) {
+  let state = initial
+  const listeners = new Set()
+  return {
+    get: () => state,
+    subscribe: listener => {
+      listeners.add(listener)
+      return () => { listeners.delete(listener) }
+    },
+    set: next => {
+      state = typeof next === 'function' ? next(state) : next
+      for (const listener of listeners) listener()
+    },
+  }
+}
+
+/**
+ * Gallery state: registered items (id → latest render) plus the open overlay
+ * ({ sessionId, activeId } or null). One store shared by every materialized
+ * copy of this bundle through the window singleton.
+ */
+shared.galleryStore ??= createStore({ items: [], open: null })
+const galleryStore = shared.galleryStore
+
+/**
+ * Ring log of gallery actions for live inspection: which diagrams register
+ * and unregister, what opens and what closes the overlay, with session ids.
+ * Shared across copies with the store.
+ */
+shared.galleryLog ??= []
+const galleryLog = shared.galleryLog
+const noteGallery = (type, detail) => {
+  galleryLog.push({ type, ...detail, at: new Date().toISOString() })
+  if (galleryLog.length > 48) galleryLog.splice(0, galleryLog.length - 48)
+}
+
+/**
+ * Delayed overlay close: when the viewed session loses its last live item,
+ * wait through a remount grace window before dismissing the gallery, and
+ * cancel whenever a live diagram, an open, or a navigation lands again.
+ */
+const scheduleGalleryClose = () => {
+  if (shared.pendingClose !== null && shared.pendingClose !== undefined) return
+  shared.pendingClose = setTimeout(() => {
+    shared.pendingClose = null
+    galleryStore.set(state => {
+      if (state.open === null) return state
+      const remains = state.items.some(item => item.stale !== true && item.sessionId === state.open.sessionId)
+      if (remains) return state
+      return { items: state.items.filter(item => item.stale !== true), open: null }
+    })
+    noteGallery('delayed-close', {})
+  }, 400)
+}
+const cancelScheduledGalleryClose = () => {
+  if (shared.pendingClose === null || shared.pendingClose === undefined) return
+  clearTimeout(shared.pendingClose)
+  shared.pendingClose = null
+}
+
+const galleryActions = {
+  /** Register or refresh one diagram in place, without changing its position. */
+  register(sessionId, item) {
+    cancelScheduledGalleryClose()
+    galleryStore.set(state => {
+      // A remounted card (hot upgrade, reparsing) re-registers the same
+      // source under a fresh id; drop the stale snapshot it replaces so the
+      // gallery never lists one diagram twice, and retarget the overlay when
+      // it was viewing the stale twin.
+      const duplicate = state.items.find(existing =>
+        existing.stale === true && existing.code === item.code && existing.sessionId === sessionId)
+      const items = state.items.filter(existing => existing !== duplicate)
+      const index = items.findIndex(existing => existing.id === item.id)
+      const nextItems = index < 0 ? [...items, item] : items.map((existing, i) => (i === index ? item : existing))
+      const open = duplicate !== undefined && state.open !== null && state.open.activeId === duplicate.id
+        ? { ...state.open, activeId: item.id }
+        : state.open
+      return { ...state, items: nextItems, open }
+    })
+    noteGallery('register', { id: item.id, sessionId })
+  },
+  /**
+   * Drop a diagram. The viewed one only goes stale while another live diagram
+   * of the same session remains: its card may have unmounted transiently
+   * (virtualization re-measure, streaming text reparsing), so its snapshot
+   * stays for browsing and is purged when the overlay moves on or closes.
+   * When nothing live remains — the session switched away, or every card is
+   * remounting — the overlay closes after a grace period instead of
+   * flashing shut, so a transient remount never dismisses the gallery.
+   */
+  unregister(id) {
+    let outcome
+    galleryStore.set(state => {
+      if (state.open === null || state.open.activeId !== id) {
+        outcome = 'removed'
+        return { ...state, items: state.items.filter(item => item.id !== id) }
+      }
+      const remains = state.items.some(item => item.id !== id && item.stale !== true && item.sessionId === state.open.sessionId)
+      if (!remains) {
+        outcome = 'scheduled-close'
+        return { ...state, items: state.items.map(item => (item.id === id ? { ...item, stale: true } : item)) }
+      }
+      outcome = 'went-stale'
+      return { ...state, items: state.items.map(item => (item.id === id ? { ...item, stale: true } : item)) }
+    })
+    if (outcome === 'scheduled-close') scheduleGalleryClose()
+    noteGallery('unregister', { id, outcome })
+  },
+  /** Open the overlay on one diagram of one session. */
+  open(sessionId, id) {
+    cancelScheduledGalleryClose()
+    galleryStore.set(state => ({ ...state, open: { sessionId, activeId: id } }))
+    const items = galleryStore.get().items
+    noteGallery('open', {
+      id,
+      sessionId,
+      found: items.some(item => item.id === id),
+      itemCount: items.length,
+      itemIds: items.map(item => item.id).join(','),
+    })
+    // Deferred DOM snapshot: what the overlay actually rendered 350ms later.
+    window.setTimeout(() => {
+      try {
+        const root = document.querySelector('.dsh-diagram-view-gallery')
+        if (root === null) { noteGallery('snapshot', { note: 'overlay-not-in-dom' }); return }
+        const canvas = root.querySelector('.dsh-diagram-view-gallery-canvas')
+        const style = getComputedStyle(root)
+        const canvasHtml = canvas === null ? '' : canvas.innerHTML
+        noteGallery('snapshot', {
+          title: root.querySelector('.dsh-diagram-view-gallery-title')?.textContent ?? null,
+          counter: root.querySelector('.dsh-diagram-view-gallery-counter')?.textContent ?? null,
+          rootPosition: style.position,
+          rootZIndex: style.zIndex,
+          rootRect: (() => { const r = root.getBoundingClientRect(); return Math.round(r.width) + 'x' + Math.round(r.height) + '@' + Math.round(r.left) + ',' + Math.round(r.top) })(),
+          rootAncestors: (() => {
+            const chain = []
+            let node = root.parentElement
+            while (node !== null && node !== document.documentElement && chain.length < 14) {
+              const cs = getComputedStyle(node)
+              const interesting = [
+                cs.transform !== 'none' ? 'transform' : null,
+                cs.zoom !== undefined && cs.zoom !== '' && cs.zoom !== '1' ? 'zoom=' + cs.zoom : null,
+                cs.filter !== 'none' ? 'filter' : null,
+                cs.position !== 'static' ? 'pos=' + cs.position : null,
+                cs.zIndex !== 'auto' ? 'z=' + cs.zIndex : null,
+              ].filter(Boolean).join('|')
+              chain.push(node.tagName.toLowerCase() + '.' + String(node.className).split(' ').slice(0, 2).join('.') + (interesting === '' ? '' : '{' + interesting + '}'))
+              node = node.parentElement
+            }
+            return chain.join(' < ')
+          })(),
+          canvasRect: canvas === null ? null : (() => { const r = canvas.getBoundingClientRect(); return Math.round(r.width) + 'x' + Math.round(r.height) })(),
+          canvasIsMermaid: /flowchart|sequenceDiagram|edgePath/.test(canvasHtml),
+          canvasIsEchartsProbe: canvasHtml.includes('探针'),
+          thumbRects: [...root.querySelectorAll('.dsh-diagram-view-gallery-thumb')]
+            .map(thumb => { const r = thumb.getBoundingClientRect(); return Math.round(r.width) + 'x' + Math.round(r.height) }).join(','),
+          activeThumbIndex: [...root.querySelectorAll('.dsh-diagram-view-gallery-thumb')]
+            .findIndex(thumb => thumb.getAttribute('data-active') === 'true'),
+          probeSvgs: [...document.querySelectorAll('svg')]
+            .filter(svg => svg.textContent.includes('探针'))
+            .map(svg => {
+              const r = svg.getBoundingClientRect()
+              const cs = getComputedStyle(svg.parentElement)
+              return (root.contains(svg) ? 'in-gallery' : 'outside')
+                + ' ' + Math.round(r.width) + 'x' + Math.round(r.height) + '@' + Math.round(r.left) + ',' + Math.round(r.top)
+                + ' parent-pos=' + cs.position + ' parent-z=' + cs.zIndex
+            })
+            .slice(0, 6),
+        })
+      } catch (error) {
+        noteGallery('snapshot', { error: String(error) })
+      }
+    }, 350)
+  },
+  /** Move the overlay highlight, dropping the stale diagram it leaves. */
+  navigate(id) {
+    cancelScheduledGalleryClose()
+    galleryStore.set(state => {
+      if (state.open === null || state.open.activeId === id) return state
+      const leaving = state.open.activeId
+      return {
+        items: state.items.filter(item => !(item.stale === true && item.id === leaving)),
+        open: { ...state.open, activeId: id },
+      }
+    })
+    noteGallery('navigate', { id })
+  },
+  /** Close the overlay and purge stale snapshots. */
+  close() {
+    cancelScheduledGalleryClose()
+    galleryStore.set(state => (state.open === null
+      ? state
+      : { items: state.items.filter(item => item.stale !== true), open: null }))
+    noteGallery('close', {})
+  },
+}
+
+/**
+ * Order gallery items by the DOM position of this plugin's own diagram cards
+ * (stamped with data-dsh-diagram-view-diagram), so the stream follows the
+ * visible top-to-bottom order regardless of mounting order. Only elements
+ * owned by this plugin are read.
+ */
+function itemsInDomOrder(items) {
+  if (items.length <= 1) return items
+  const positions = new Map()
+  document.querySelectorAll('[data-dsh-diagram-view-diagram]').forEach((node, index) => {
+    const id = node.getAttribute('data-dsh-diagram-view-diagram')
+    if (id !== null && !positions.has(id)) positions.set(id, index)
+  })
+  return [...items].sort((left, right) =>
+    (positions.get(left.id) ?? Number.MAX_SAFE_INTEGER) - (positions.get(right.id) ?? Number.MAX_SAFE_INTEGER))
+}
+
+/**
+ * Layer styles: host theme tokens only, so light and dark both hold. A wide
+ * diagram keeps its natural width and the card scrolls horizontally; a narrow
+ * one centers through the flex item's auto margins, which never hide overflow.
+ * The gallery overlay opts back into pointer events because the shell layer
+ * itself is click-through. The WaveDrom panel is the one literal color: its
+ * light skin pairs with a light backdrop on any theme (artwork pairing, the
+ * same conclusion AionUi reached after its dark-skin contrast problems).
+ */
+const LAYER_CSS = `
+.dsh-diagram-view{margin:2px 0}
+.dsh-diagram-view-frame{position:relative;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-layer-1);padding:14px 16px;overflow-x:auto}
+.dsh-diagram-view-diagram{display:flex;cursor:zoom-in}
+.dsh-diagram-view-diagram[data-card-open="false"]{cursor:default}
+.dsh-diagram-view-diagram svg{margin:0 auto;flex:0 0 auto;height:auto}
+.dsh-diagram-view-echarts{flex:1 1 auto;min-width:0;height:${ECHARTS_HEIGHT}px;cursor:default}
+.dsh-diagram-view-echarts svg{margin:0;flex:none}
+.dsh-diagram-view-wave{background:#f9fafb;border-radius:6px;padding:10px;box-shadow:inset 0 0 0 1px var(--dsw-alias-border-l2)}
+.dsh-diagram-view-open{position:absolute;top:6px;right:6px;display:flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:1px solid var(--dsw-alias-border-l1);border-radius:7px;background:var(--dsw-alias-bg-overlay);color:var(--dsw-alias-label-secondary);font-size:14px;line-height:1;cursor:pointer;opacity:0;transition:opacity .12s}
+.dsh-diagram-view-frame:hover .dsh-diagram-view-open,.dsh-diagram-view-open:focus-visible{opacity:1}
+.dsh-diagram-view-frame[data-persistent-open="true"] .dsh-diagram-view-open{opacity:.55}
+.dsh-diagram-view-error{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;margin:2px 0 6px;padding:6px 12px;border:1px solid var(--dsw-alias-border-l1);border-left:3px solid var(--dsw-alias-state-error-primary);border-radius:8px;font-size:12px;line-height:1.5;color:var(--dsw-alias-label-secondary)}
+.dsh-diagram-view-error-text{color:var(--dsw-alias-state-error-primary);font-weight:600}
+.dsh-diagram-view-error-detail{word-break:break-all}
+.dsh-diagram-view-callout{margin:2px 0;padding:10px 14px;border:1px solid var(--dsw-alias-border-l1);border-left-width:3px;border-radius:8px;background:var(--dsw-alias-bg-layer-1)}
+.dsh-diagram-view-callout-head{display:flex;align-items:center;gap:7px;font-weight:600;font-size:13px}
+.dsh-diagram-view-callout-icon{font-size:14px;line-height:1}
+.dsh-diagram-view-callout-title{margin-top:4px;font-weight:600}
+.dsh-diagram-view-callout-body{margin-top:4px;white-space:pre-wrap;word-break:break-word;font-size:13px;line-height:1.6;color:var(--dsw-alias-label-primary)}
+.dsh-diagram-view-callout[data-type="note"]{border-left-color:var(--dsw-alias-state-idle-primary)}
+.dsh-diagram-view-callout[data-type="note"] .dsh-diagram-view-callout-icon,.dsh-diagram-view-callout[data-type="note"] .dsh-diagram-view-callout-label{color:var(--dsw-alias-state-idle-primary)}
+.dsh-diagram-view-callout[data-type="tip"]{border-left-color:var(--dsw-alias-state-success-primary)}
+.dsh-diagram-view-callout[data-type="tip"] .dsh-diagram-view-callout-icon,.dsh-diagram-view-callout[data-type="tip"] .dsh-diagram-view-callout-label{color:var(--dsw-alias-state-success-primary)}
+.dsh-diagram-view-callout[data-type="important"]{border-left-color:var(--dsw-alias-brand-primary)}
+.dsh-diagram-view-callout[data-type="important"] .dsh-diagram-view-callout-icon,.dsh-diagram-view-callout[data-type="important"] .dsh-diagram-view-callout-label{color:var(--dsw-alias-brand-primary)}
+.dsh-diagram-view-callout[data-type="warning"]{border-left-color:var(--dsw-alias-state-warn-primary)}
+.dsh-diagram-view-callout[data-type="warning"] .dsh-diagram-view-callout-icon,.dsh-diagram-view-callout[data-type="warning"] .dsh-diagram-view-callout-label{color:var(--dsw-alias-state-warn-primary)}
+.dsh-diagram-view-callout[data-type="caution"]{border-left-color:var(--dsw-alias-state-error-primary)}
+.dsh-diagram-view-callout[data-type="caution"] .dsh-diagram-view-callout-icon,.dsh-diagram-view-callout[data-type="caution"] .dsh-diagram-view-callout-label{color:var(--dsw-alias-state-error-primary)}
+.dsh-diagram-view-document{min-width:0;padding:10px 12px;font-family:var(--dsw-font,inherit);white-space:normal}
+.dsh-diagram-view-frontmatter{margin:0 0 16px;padding:10px 12px;border:0.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-layer-1);font:var(--dsw-font-markdown-small);color:var(--dsw-alias-label-primary);white-space:pre-wrap;overflow-wrap:anywhere}
+.dsh-diagram-view-frontmatter:empty{display:none}
+.dsh-diagram-view-frontmatter-source{margin:0;font-family:var(--ds-font-family-code);white-space:inherit}
+.dsh-diagram-view-raw{margin:0;padding:4px 0;white-space:pre-wrap;word-break:break-word;font-size:13px;line-height:1.6;color:var(--dsw-alias-label-primary)}
+.dsh-diagram-view-gallery{position:fixed;inset:0;z-index:calc(var(--dsh-dockkit-float-layer, 60) + 40);display:flex;flex-direction:column;pointer-events:auto;background:var(--dsw-alias-bg-overlay);color:var(--dsw-alias-label-primary);font-size:13px;padding-top:var(--dsh-windows-titlebar-height,0px)}
+.dsh-diagram-view-gallery-top{display:flex;align-items:center;gap:10px;padding:10px 14px}
+.dsh-diagram-view-gallery-title{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+.dsh-diagram-view-gallery-counter{flex:0 0 auto;color:var(--dsw-alias-label-secondary)}
+.dsh-diagram-view-gallery-spacer{flex:1 1 auto}
+.dsh-diagram-view-gallery-stage{flex:1 1 auto;min-height:0;display:flex;align-items:center;justify-content:center;overflow:hidden;position:relative;touch-action:none}
+.dsh-diagram-view-gallery-canvas{width:max-content;transform-origin:center center}
+.dsh-diagram-view-gallery-canvas svg{display:block}
+.dsh-diagram-view-gallery-canvas[data-panning="true"]{cursor:grabbing}
+.dsh-diagram-view-gallery-footer{display:flex;flex-direction:column;align-items:center;gap:8px;padding:8px 14px 16px}
+.dsh-diagram-view-gallery-nav{display:flex;align-items:center;gap:14px}
+.dsh-diagram-view-gallery-thumbs{display:flex;gap:8px;max-width:92vw;overflow-x:auto;padding:4px}
+.dsh-diagram-view-gallery-thumb{flex:0 0 auto;width:72px;height:48px;padding:2px;border:2px solid transparent;border-radius:7px;background:var(--dsw-alias-bg-layer-2);overflow:hidden;cursor:pointer}
+.dsh-diagram-view-gallery-thumb[data-active="true"]{border-color:var(--dsw-alias-brand-primary)}
+.dsh-diagram-view-gallery-thumb svg{width:100%;height:100%;display:block}
+.dsh-diagram-view-gallery-thumb svg,.dsh-diagram-view-gallery-canvas svg{position:static!important;left:auto!important;top:auto!important;right:auto!important;bottom:auto!important}
+.dsh-diagram-view-gallery-button{display:inline-flex;align-items:center;justify-content:center;min-width:30px;height:30px;padding:0 8px;border:1px solid var(--dsw-alias-border-l1);border-radius:7px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font-size:13px;line-height:1;cursor:pointer}
+.dsh-diagram-view-gallery-button:hover{background:var(--dsw-alias-bg-layer-2)}
+.dsh-diagram-view-gallery-button[disabled]{opacity:.45;cursor:default}
+.dsh-diagram-view-gallery-copied{color:var(--dsw-alias-state-success-primary)}
+.dsh-diagram-view-gallery-failed{color:var(--dsw-alias-state-error-primary)}
+`
+
+/** Seed a mount from the cache so a virtualized remount paints the diagram. */
+function seedState(scheme, streaming, code) {
+  if (streaming) return { status: 'pending' }
+  const cached = cacheRead(cacheKey(scheme, code))
+  return cached === undefined ? { status: 'pending' } : { status: 'ok', svg: cached, code }
+}
+
+window.__ModuleLoader__.load({
+  id: '@local/dsh-diagram-view',
+  factory(loaderRequire) {
+    const React = loaderRequire('react')
+    const { createElement, useEffect, useMemo, useRef, useState } = React
+
+    /** Subscribe a component to one observable store. */
+    function useStoreValue(store) {
+      const [value, setValue] = useState(store.get)
+      useEffect(() => {
+        setValue(store.get())
+        return store.subscribe(() => { setValue(store.get()) })
+      }, [store])
+      return value
+    }
+
+    /** Follow the host color scheme through the injected source. */
+    function useScheme(schemeSource) {
+      const [scheme, setScheme] = useState(() => (schemeSource === undefined ? 'light' : schemeSource.getSnapshot()))
+      useEffect(() => {
+        if (schemeSource === undefined) return undefined
+        let mounted = true
+        const update = () => { if (mounted) setScheme(schemeSource.getSnapshot()) }
+        update()
+        const stop = schemeSource.subscribe(update)
+        return () => {
+          mounted = false
+          if (typeof stop === 'function') stop()
+        }
+      }, [schemeSource])
+      return scheme
+    }
+
+    /** Reserve a unique diagram identity: gallery id plus numeric index. */
+    function useDiagramSlot() {
+      const ref = useRef(null)
+      if (ref.current === null) {
+        const seq = nextDiagramSeq()
+        ref.current = { id: 'dsh-diagram-view-' + seq, index: seq }
+      }
+      return ref.current
+    }
+
+    /**
+     * Session gallery membership for one card: register the settled diagram,
+     * refresh it in place on re-renders, and drop it when the card unmounts
+     * (message scrolled out of the virtualized range).
+     */
+    function useGalleryItem(sessionId, galleryId, svg, code, title) {
+      useEffect(() => {
+        if (svg === null || sessionId === undefined) return undefined
+        galleryActions.register(sessionId, { id: galleryId, sessionId, svg, code, title })
+        return undefined
+      }, [svg, code, sessionId, galleryId, title])
+      useEffect(() => () => { galleryActions.unregister(galleryId) }, [galleryId])
+    }
+
+    /**
+     * The bordered card: corner button plus the caller's diagram content. An
+     * interactive diagram (echarts tooltips, legend toggles) keeps its corner
+     * button persistently visible, since its body clicks belong to the chart.
+     */
+    function DiagramCard({ t, openGallery, galleryId, content, persistentOpen }) {
+      return createElement('div', {
+        className: 'dsh-diagram-view-frame',
+        'data-dsh-diagram-view-diagram': galleryId,
+        'data-persistent-open': persistentOpen === true ? 'true' : undefined,
+      },
+        createElement('button', {
+          type: 'button',
+          className: 'dsh-diagram-view-open',
+          'aria-label': t('gallery.open'),
+          title: t('gallery.open'),
+          onClick: openGallery,
+        }, '⤢'),
+        content,
+      )
+    }
+
+    /** The error fallback: a localized note plus the raw source block. */
+    function ErrorCard({ t, text, message, children }) {
+      return createElement('div', { className: 'dsh-diagram-view' },
+        createElement('div', { className: 'dsh-diagram-view-error', role: 'note' },
+          createElement('span', { className: 'dsh-diagram-view-error-text' }, text),
+          message === undefined ? null : createElement('span', { className: 'dsh-diagram-view-error-detail' }, message),
+        ),
+        children,
+      )
+    }
+
+    /**
+     * The shared Markdown building blocks live in the platform's seed module
+     * (the same module the shipped packages require): MarkdownText, its
+     * delegate provider, and the plain fence code block. Loaded lazily and
+     * shape-checked so a missing or changed export degrades instead of
+     * crashing the preview.
+     */
+    let primitivesModule
+    let primitivesError
+    const loadPrimitives = () => {
+      if (primitivesModule === undefined) {
+        try {
+          const module = loaderRequire('@deepseek-ai/dsh-client-ui-primitives')
+          // React.memo and forwardRef wrap components into objects, so a
+          // usable export is a function or a non-null object.
+          const isComponent = value => typeof value === 'function' || (typeof value === 'object' && value !== null)
+          primitivesModule = module !== null && typeof module === 'object'
+            && isComponent(module.MarkdownText)
+            && typeof module.MarkdownDelegateProvider === 'function'
+            && typeof module.FenceCodeBlock === 'function' ? module : null
+          if (primitivesModule === null) {
+            primitivesError = 'unexpected module shape: '
+              + (module !== null && typeof module === 'object' ? Object.keys(module).slice(0, 16).join(',') : String(module))
+          }
+        } catch (error) { primitivesModule = null; primitivesError = describeError(error) }
+      }
+      return primitivesModule
+    }
+    // The platform's shared Markdown module: the official UI bundles request
+    // it at factory time, so match that timing. Wrapped above, so a failure
+    // degrades the document preview instead of killing materialization.
+    loadPrimitives()
+
+    /** Fence-language dispatch for the document preview's markdown delegate. */
+    const FENCE_RENDERERS = {
+      mermaid: MermaidFenceLayer,
+      echarts: EchartsFenceLayer,
+      echart: EchartsFenceLayer,
+      chart: EchartsFenceLayer,
+      wavedrom: WavedromFenceLayer,
+      callout: CalloutFenceLayer,
+    }
+
+    /** Selecting label text inside a diagram must not open the gallery. */
+    function diagramClickGuard(open) {
+      return () => {
+        const selection = typeof window.getSelection === 'function' ? window.getSelection() : null
+        if (selection !== null && selection.toString() !== '') return
+        open()
+      }
+    }
+
+    /**
+     * One mermaid fence: show the plain code block while the document streams
+     * or the first SVG renders, the diagram once ready, and an error note plus
+     * the source when mermaid rejects the code. A color-scheme change keeps
+     * the last diagram mounted until the re-themed SVG arrives.
+     */
+    function MermaidFenceLayer({ code, streaming, children, sessionId, t = fallbackT, schemeSource, documentBody }) {
+      const scheme = useScheme(schemeSource)
+      const [state, setState] = useState(() => seedState(scheme, streaming, code))
+      const diagramRef = useRef(null)
+      const slot = useDiagramSlot()
+      const renderedSvg = state.status === 'ok' ? state.svg : null
+
+      useEffect(() => {
+        if (streaming) {
+          setState({ status: 'pending' })
+          return undefined
+        }
+        const key = cacheKey(scheme, code)
+        const cached = cacheRead(key)
+        if (cached !== undefined) {
+          setState({ status: 'ok', svg: cached, code })
+          return undefined
+        }
+        // Keep the last-good SVG for this source while another color scheme
+        // renders, so a theme switch never flashes the raw source.
+        setState(prev => (prev.status === 'ok' && prev.code === code ? prev : { status: 'pending' }))
+        let cancelled = false
+        const diagramId = 'dsh-diagram-view-' + nextDiagramSeq()
+        void (async () => {
+          try {
+            const { svg, bindFunctions } = await mermaidFor(mermaidThemeFor(scheme)).render(diagramId, code)
+            if (cancelled) return
+            cacheWrite(key, svg)
+            setState(bindFunctions === undefined ? { status: 'ok', svg, code } : { status: 'ok', svg, code, bindFunctions })
+          } catch (error) {
+            if (!cancelled) setState({ status: 'error', message: describeError(error), code })
+          } finally {
+            // mermaid leaves its measuring element behind when render throws.
+            const orphan = document.getElementById(diagramId)
+            if (orphan !== null) orphan.remove()
+          }
+        })()
+        return () => { cancelled = true }
+      }, [code, streaming, scheme])
+
+      // Interactive labels (tooltips, task bounds) bind to the inserted nodes.
+      useEffect(() => {
+        if (state.status !== 'ok' || typeof state.bindFunctions !== 'function' || diagramRef.current === null) return
+        state.bindFunctions(diagramRef.current)
+      }, [state])
+
+      useGalleryItem(sessionId, slot.id, renderedSvg, code, titleFromCode(code, 'mermaid') ?? t('gallery.kind.mermaid'))
+
+      const openGallery = () => {
+        if (state.status === 'ok' && sessionId !== undefined) galleryActions.open(sessionId, slot.id)
+      }
+
+      if (state.status === 'error') {
+        return createElement(ErrorCard, { t, text: t('render.failed'), message: state.message }, children)
+      }
+      if (streaming || state.status === 'pending') return children
+      return createElement('div', { className: 'dsh-diagram-view' },
+        createElement(DiagramCard, {
+          t,
+          openGallery,
+          galleryId: slot.id,
+          content: createElement('div', {
+            ref: diagramRef,
+            className: 'dsh-diagram-view-diagram',
+            role: 'img',
+            'aria-label': t('diagram.label'),
+            ...(documentBody === true ? { 'data-card-open': 'false' } : { onClick: diagramClickGuard(openGallery) }),
+            dangerouslySetInnerHTML: { __html: state.svg },
+          }),
+        }),
+      )
+    }
+
+    /**
+     * One echarts fence: parse the settled option (tolerantly), render it with
+     * the SVG renderer into a fixed-height container that follows resizes, and
+     * re-init when the theme flips. The gallery receives a scalable snapshot.
+     * Tooltips stay interactive, so the card opens the gallery through the
+     * corner button only.
+     */
+    function EchartsFenceLayer({ code, streaming, children, sessionId, t = fallbackT, schemeSource }) {
+      const scheme = useScheme(schemeSource)
+      const [state, setState] = useState({ status: 'pending' })
+      const chartRef = useRef(null)
+      const chartInstance = useRef(null)
+      const slot = useDiagramSlot()
+      const gallerySvg = state.status === 'ok' ? state.svg : null
+
+      useEffect(() => {
+        if (streaming) {
+          setState({ status: 'pending' })
+          return undefined
+        }
+        const option = parseEchartsOption(code)
+        setState(option === null ? { status: 'invalid' } : { status: 'ok', option })
+        return undefined
+      }, [code, streaming])
+
+      useEffect(() => {
+        if (state.status !== 'ok') return undefined
+        const container = chartRef.current
+        if (container === null) return undefined
+        let disposed = false
+        try {
+          if (chartInstance.current !== null) {
+            chartInstance.current.dispose()
+            chartInstance.current = null
+          }
+          const echarts = loadEcharts()
+          const instance = echarts.init(container, scheme === 'dark' ? 'dark' : undefined, { renderer: 'svg' })
+          instance.on('finished', () => {
+            if (disposed) return
+            const svg = container.querySelector('svg')
+            if (svg === null) return
+            setState(prev => (prev.status === 'ok' ? { ...prev, svg: echartsSvgForGallery(svg.outerHTML, scheme === 'dark') } : prev))
+          })
+          instance.setOption({ backgroundColor: 'transparent', ...normalizeEchartsOption(state.option) }, true)
+          chartInstance.current = instance
+        } catch (error) {
+          setState({ status: 'error', message: describeError(error) })
+        }
+        let observer = null
+        if (typeof ResizeObserver === 'function') {
+          let lastWidth = container.clientWidth
+          // Resize echarts only when the width actually moved, so a resize
+          // cannot feed back into the observer and loop.
+          observer = new ResizeObserver(() => {
+            const width = container.clientWidth
+            if (width === lastWidth) return
+            lastWidth = width
+            if (chartInstance.current !== null) chartInstance.current.resize()
+          })
+          observer.observe(container)
+        }
+        return () => {
+          disposed = true
+          if (observer !== null) observer.disconnect()
+          if (chartInstance.current !== null) {
+            chartInstance.current.dispose()
+            chartInstance.current = null
+          }
+        }
+      }, [state.status, state.option, scheme])
+
+      useGalleryItem(sessionId, slot.id, gallerySvg, code, titleFromEchartsOption(state.status === 'ok' ? state.option : null) ?? t('gallery.kind.echarts'))
+
+      const openGallery = () => {
+        if (state.status === 'ok' && sessionId !== undefined) galleryActions.open(sessionId, slot.id)
+      }
+
+      if (state.status === 'invalid' || state.status === 'error') {
+        return createElement(ErrorCard, { t, text: t('echarts.renderFailed'), message: state.status === 'invalid' ? t('echarts.invalid') : state.message }, children)
+      }
+      if (streaming || state.status === 'pending') return children
+      return createElement('div', { className: 'dsh-diagram-view' },
+        createElement(DiagramCard, {
+          t,
+          openGallery,
+          galleryId: slot.id,
+          persistentOpen: true,
+          content: createElement('div', { className: 'dsh-diagram-view-diagram' },
+            createElement('div', { ref: chartRef, className: 'dsh-diagram-view-echarts', role: 'img', 'aria-label': t('echarts.label') }),
+          ),
+        }),
+      )
+    }
+
+    /**
+     * One WaveDrom fence: render the settled WaveJSON synchronously with the
+     * light skin on a light panel (the skin's dark variant has contrast
+     * problems), and register the SVG into the session gallery.
+     */
+    function WavedromFenceLayer({ code, streaming, children, sessionId, t = fallbackT, documentBody }) {
+      const [state, setState] = useState({ status: 'pending' })
+      const slot = useDiagramSlot()
+
+      useEffect(() => {
+        if (streaming) {
+          setState({ status: 'pending' })
+          return undefined
+        }
+        try {
+          const svg = renderWavedromSvg(code, slot.index)
+          // Bake the light panel into the SVG itself so the gallery snapshot
+          // stays legible on any backdrop (black strokes need the light fill).
+          setState(svg === null ? { status: 'invalid' } : { status: 'ok', svg: withBakedBackdrop(svg, '#f9fafb') })
+        } catch (error) {
+          setState({ status: 'error', message: describeError(error) })
+        }
+        return undefined
+      }, [code, streaming, slot.index])
+
+      useGalleryItem(sessionId, slot.id, state.status === 'ok' ? state.svg : null, code, titleFromCode(code, 'wavedrom') ?? t('gallery.kind.wavedrom'))
+
+      const openGallery = () => {
+        if (state.status === 'ok' && sessionId !== undefined) galleryActions.open(sessionId, slot.id)
+      }
+
+      if (state.status === 'invalid' || state.status === 'error') {
+        return createElement(ErrorCard, { t, text: t('wavedrom.renderFailed'), message: state.status === 'invalid' ? t('wavedrom.invalid') : state.message }, children)
+      }
+      if (streaming || state.status === 'pending') return children
+      return createElement('div', { className: 'dsh-diagram-view' },
+        createElement(DiagramCard, {
+          t,
+          openGallery,
+          galleryId: slot.id,
+          content: createElement('div', {
+            className: 'dsh-diagram-view-diagram dsh-diagram-view-wave',
+            role: 'img',
+            'aria-label': t('wavedrom.label'),
+            ...(documentBody === true ? { 'data-card-open': 'false' } : { onClick: diagramClickGuard(openGallery) }),
+            dangerouslySetInnerHTML: { __html: state.svg },
+          }),
+        }),
+      )
+    }
+
+    /**
+     * One callout fence: a GitHub-alert-style colored note. The type comes
+     * from the info string's meta word or a leading `[!TYPE]` line; a first
+     * line followed by a blank line is the title. The body stays plain text
+     * (pre-wrapped) — inline markdown inside the body is not rendered.
+     */
+    function CalloutFenceLayer({ code, streaming, meta, children, t = fallbackT }) {
+      const parsed = useMemo(() => parseCallout(code, meta), [code, meta])
+      if (streaming) return children
+      return createElement('div', {
+        className: 'dsh-diagram-view-callout',
+        'data-type': parsed.type,
+        role: 'note',
+        'aria-label': t('callout.type.' + parsed.type),
+      },
+        createElement('div', { className: 'dsh-diagram-view-callout-head' },
+          createElement('span', { className: 'dsh-diagram-view-callout-icon', 'aria-hidden': 'true' }, CALLOUT_ICONS[parsed.type]),
+          createElement('span', { className: 'dsh-diagram-view-callout-label' }, t('callout.type.' + parsed.type)),
+        ),
+        parsed.title === undefined ? null : createElement('div', { className: 'dsh-diagram-view-callout-title' }, parsed.title),
+        parsed.body === '' ? null : createElement('div', { className: 'dsh-diagram-view-callout-body' }, parsed.body),
+      )
+    }
+
+    /** The never-blank fallback: an error note plus the raw file text. */
+    function documentFallback(text, note, t) {
+      return createElement('div', { className: 'dsh-diagram-view-document', 'data-diagram-view-fallback': 'true' },
+        createElement('div', { className: 'dsh-diagram-view-error', role: 'note' },
+          createElement('span', { className: 'dsh-diagram-view-error-text' }, t('document.fallback')),
+          createElement('span', { className: 'dsh-diagram-view-error-detail' }, note)),
+        createElement('pre', { className: 'dsh-diagram-view-raw' }, text))
+    }
+
+    /**
+     * Catches render failures in the document body: whatever breaks, the
+     * preview degrades to the note plus readable raw text instead of blank.
+     * Built only when the platform's React exposes Component; otherwise the
+     * boundary is a pass-through, never a crash at materialization.
+     */
+    const DocumentBodyBoundary = typeof React.Component === 'function'
+      ? class extends React.Component {
+          constructor(props) {
+            super(props)
+            this.state = { error: null }
+          }
+
+          static getDerivedStateFromError(error) {
+            return { error }
+          }
+
+          componentDidCatch(error) {
+            if (typeof console !== 'undefined' && typeof console.error === 'function') {
+              console.error('diagram-view: document body failed:', error)
+            }
+          }
+
+          render() {
+            if (this.state.error !== null) {
+              return documentFallback(this.props.text, describeError(this.state.error), this.props.t ?? fallbackT)
+            }
+            return this.props.children
+          }
+        }
+      : ({ children }) => children
+
+    /**
+     * The diagram-aware Markdown document body for the workspace file
+     * preview: the shipped preview's rendering (frontmatter split, relative
+     * image resolution beside the file, streamed text pages) with this
+     * plugin's fence layers dispatched through the shared Markdown delegate,
+     * so mermaid/echarts/wavedrom/callout fences render in the preview like
+     * they do in chat. Reimplemented after the shipped MarkdownBody
+     * (Apache-2.0); the frontmatter field list degrades to its verbatim
+     * source, and fences without a layer keep the plain code block.
+     */
+    function MarkdownDiagramBodyInner({ content, resourceAddress, useResource, sessionId, t = fallbackT, schemeSource }) {
+      const primitives = loadPrimitives()
+      const fileSnapshot = useResource(resourceAddress)
+      const absolutePath = fileSnapshot !== null && typeof fileSnapshot === 'object'
+        && fileSnapshot.value !== null && typeof fileSnapshot.value === 'object'
+        && typeof fileSnapshot.value.absolutePath === 'string' ? fileSnapshot.value.absolutePath : undefined
+      const pathImages = useMemo(() => ({
+        resolve: value => markdownImageUrl(document.baseURI, absolutePath, value),
+      }), [absolutePath])
+      const labels = useMemo(() => ({
+        code: {
+          copyLabel: t('document.code.copy'),
+          copiedLabel: t('document.code.copied'),
+          toolbarLabels: {
+            codeLabel: t('document.codeBlock'),
+            wrapLabel: t('document.codeWrap'),
+            unwrapLabel: t('document.codeUnwrap'),
+          },
+        },
+        footnotes: t('document.footnotes'),
+      }), [t])
+      // The chat hands every fence to the layer stack with the plain code
+      // block as its content; this delegate mirrors that contract exactly.
+      const renderCode = useMemo(() => fence => {
+        const Layer = FENCE_RENDERERS[fence.lang]
+        const block = createElement(primitives.FenceCodeBlock, {
+          lang: fence.lang, code: fence.code, streaming: fence.streaming, labels: labels.code, diff: false,
+        })
+        if (Layer === undefined) return block
+        return createElement(Layer, { ...fence, children: block, sessionId, t, schemeSource, documentBody: true })
+      }, [primitives, labels, sessionId, t, schemeSource])
+      const text = content !== null && typeof content === 'object' && content.kind === 'text' ? content.text : ''
+      const split = useMemo(() => splitFrontmatter(text), [text])
+      if (primitives === null) {
+        return documentFallback(text, t('document.unavailable') + (primitivesError === undefined ? '' : ' — ' + primitivesError), t)
+      }
+      if (content === null || typeof content !== 'object' || content.kind !== 'text') {
+        return documentFallback('', t('document.fallback') + ' — unexpected content', t)
+      }
+      return createElement('div', { className: 'dsh-diagram-view-document' },
+        split === undefined ? null : createElement('div', { className: 'dsh-diagram-view-frontmatter' },
+          createElement('pre', { className: 'dsh-diagram-view-frontmatter-source' }, split.source)),
+        createElement(primitives.MarkdownDelegateProvider, { renderCode },
+          createElement(primitives.MarkdownText, {
+            text: split === undefined ? text : split.body,
+            streaming: content.eof !== true,
+            labels,
+            pathImages,
+          }),
+        ),
+      )
+    }
+
+    /**
+     * The document body's outer shell: the error boundary above the real
+     * renderer, so a render failure never blanks the preview tab.
+     */
+    function MarkdownDiagramBody(props) {
+      const text = props.content !== null && typeof props.content === 'object' && props.content.kind === 'text'
+        ? props.content.text : ''
+      return createElement(DocumentBodyBoundary, { text, t: props.t },
+        createElement(MarkdownDiagramBodyInner, props))
+    }
+
+    /**
+     * The open gallery overlay: one full-frame viewer for the session's
+     * diagrams, like a photo album. Mounted only while the gallery is open.
+     */
+    function GalleryOverlayActive({ state, t = fallbackT }) {
+      const open = state.open
+      const items = itemsInDomOrder(state.items.filter(item => item.sessionId === open.sessionId))
+      // The opened id can vanish between click and render (a remounted card
+      // gets a fresh id); fall back to the first item instead of an empty
+      // stage, so the overlay never opens onto nothing.
+      const activeIndex = Math.max(0, items.findIndex(item => item.id === open.activeId))
+      const active = items.length > 0 ? items[activeIndex] : null
+      const rootRef = useRef(null)
+      const stageRef = useRef(null)
+      const canvasRef = useRef(null)
+      const naturalRef = useRef({ width: 800, height: 600 })
+      const [view, setView] = useState({ base: 1, zoom: 1, x: 0, y: 0 })
+      const [panning, setPanning] = useState(false)
+      const [copyNote, setCopyNote] = useState(null)
+      const dragRef = useRef(null)
+      const single = items.length <= 1
+      const effectiveScale = view.base * view.zoom
+
+      // Focus the dialog, trap the page scroll, and restore both — plus the
+      // trigger's focus — on close.
+      useEffect(() => {
+        const root = rootRef.current
+        const trigger = document.activeElement
+        if (root !== null) root.focus()
+        const body = document.body
+        const previousOverflow = body.style.overflow
+        body.style.overflow = 'hidden'
+        return () => {
+          body.style.overflow = previousOverflow
+          if (trigger !== null && trigger !== root && typeof trigger.focus === 'function' && document.contains(trigger)) trigger.focus()
+        }
+      }, [])
+
+      // Pin each diagram to its natural pixel size, then fit it inside the
+      // stage through the transform alone: the fit is a computed base scale
+      // (never above natural), zoom multiplies it, and 1:1 means exactly the
+      // natural size. CSS never resizes the SVG, so nothing is ever stretched
+      // or rasterized at the wrong resolution.
+      useEffect(() => {
+        const canvas = canvasRef.current
+        const stage = stageRef.current
+        if (canvas === null || stage === null) return undefined
+        const svg = canvas.querySelector('svg')
+        if (svg === null) return undefined
+        const { width, height } = svgNaturalSize(svg)
+        svg.setAttribute('width', String(width))
+        svg.setAttribute('height', String(height))
+        // Library-injected caps (mermaid's inline max-width) would fight the
+        // natural-size base; the transform owns all scaling here.
+        svg.style.maxWidth = 'none'
+        naturalRef.current = { width, height }
+        setView({ base: fitScaleFor(width, height, stage), zoom: 1, x: 0, y: 0 })
+        return undefined
+      }, [active === null ? '' : active.id])
+
+      // A resized window refits the current diagram.
+      useEffect(() => {
+        const onResize = () => {
+          const stage = stageRef.current
+          if (stage === null) return
+          const { width, height } = naturalRef.current
+          setView(prev => ({ ...prev, base: fitScaleFor(width, height, stage) }))
+        }
+        window.addEventListener('resize', onResize)
+        return () => { window.removeEventListener('resize', onResize) }
+      }, [])
+
+      // Wheel zoom needs a non-passive native listener.
+      useEffect(() => {
+        const stage = stageRef.current
+        if (stage === null) return undefined
+        const onWheel = event => {
+          event.preventDefault()
+          const direction = event.deltaY > 0 ? -1 : 1
+          setView(prev => ({ ...prev, zoom: clampScale(prev.zoom + direction * GALLERY_ZOOM_STEP) }))
+        }
+        stage.addEventListener('wheel', onWheel, { passive: false })
+        return () => { stage.removeEventListener('wheel', onWheel) }
+      }, [])
+
+      // Clear the transient copy note.
+      useEffect(() => {
+        if (copyNote === null) return undefined
+        const timer = window.setTimeout(() => { setCopyNote(null) }, 1500)
+        return () => { window.clearTimeout(timer) }
+      }, [copyNote])
+
+      if (active === null) return null
+      const goTo = index => {
+        const next = items[index]
+        if (next !== undefined && next.id !== active.id) galleryActions.navigate(next.id)
+      }
+      const zoomBy = delta => {
+        setView(prev => ({ ...prev, zoom: clampScale(prev.zoom + delta) }))
+      }
+      // Whether the scaled diagram overflows the stage, and panning is due.
+      const contentOverflows = () => {
+        const stage = stageRef.current
+        if (stage === null) return false
+        return naturalRef.current.width * effectiveScale > stage.clientWidth + 4
+          || naturalRef.current.height * effectiveScale > stage.clientHeight + 4
+      }
+      const onStagePointerDown = event => {
+        if (event.button !== 0 || !contentOverflows()) return
+        event.preventDefault()
+        try { event.currentTarget.setPointerCapture(event.pointerId) } catch { /* ignore */ }
+        setPanning(true)
+        dragRef.current = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, originX: view.x, originY: view.y }
+      }
+      const onStagePointerMove = event => {
+        const drag = dragRef.current
+        if (drag === null || drag.pointerId !== event.pointerId) return
+        setView(prev => ({ ...prev, x: drag.originX + event.clientX - drag.startX, y: drag.originY + event.clientY - drag.startY }))
+      }
+      const endPan = event => {
+        const drag = dragRef.current
+        if (drag === null || (event !== undefined && drag.pointerId !== event.pointerId)) return
+        dragRef.current = null
+        setPanning(false)
+      }
+      const onRootKeyDown = event => {
+        if (event.key === 'Escape') { event.stopPropagation(); galleryActions.close() }
+        else if (event.key === 'ArrowLeft' || event.key === 'a') goTo(activeIndex - 1)
+        else if (event.key === 'ArrowRight' || event.key === 'd') goTo(activeIndex + 1)
+      }
+      const onStageDoubleClick = () => {
+        setView(prev => {
+          if (prev.zoom > 1.001) return { ...prev, zoom: 1, x: 0, y: 0 }
+          const natural = prev.base > 0 ? 1 / prev.base : 1
+          return { ...prev, zoom: clampScale(Math.max(natural, 2)), x: 0, y: 0 }
+        })
+      }
+      // Clicking the dimmed area around the diagram closes the lightbox;
+      // clicks on the diagram itself and any pannable state do not.
+      const onStageClick = event => {
+        if (event.target !== event.currentTarget) return
+        if (contentOverflows()) return
+        galleryActions.close()
+      }
+      const copySource = () => {
+        const text = active.code ?? ''
+        if (navigator.clipboard !== undefined && typeof navigator.clipboard.writeText === 'function') {
+          navigator.clipboard.writeText(text).then(() => { setCopyNote('copied') }, () => { setCopyNote('failed') })
+        } else {
+          setCopyNote('failed')
+        }
+      }
+      const downloadSvg = () => {
+        const blob = new Blob([active.svg], { type: 'image/svg+xml' })
+        const url = URL.createObjectURL(blob)
+        const anchor = document.createElement('a')
+        anchor.href = url
+        anchor.download = fileStemFor(active) + '.svg'
+        anchor.click()
+        window.setTimeout(() => { URL.revokeObjectURL(url) }, 1000)
+      }
+
+      return createElement('div', {
+        ref: rootRef,
+        className: 'dsh-diagram-view-gallery',
+        role: 'dialog',
+        'aria-modal': 'true',
+        'aria-label': t('gallery.label'),
+        tabIndex: -1,
+        onKeyDown: onRootKeyDown,
+      },
+        createElement('div', { className: 'dsh-diagram-view-gallery-top' },
+          createElement('span', { className: 'dsh-diagram-view-gallery-title', title: active.title ?? undefined }, active.title ?? t('diagram.label')),
+          single ? null : createElement('span', { className: 'dsh-diagram-view-gallery-counter' }, t('gallery.counter', { index: activeIndex + 1, total: items.length })),
+          createElement('span', { className: 'dsh-diagram-view-gallery-spacer' }),
+          copyNote === null ? null : createElement('span', { className: copyNote === 'copied' ? 'dsh-diagram-view-gallery-copied' : 'dsh-diagram-view-gallery-failed' }, t(copyNote === 'copied' ? 'gallery.copied' : 'gallery.copyFailed')),
+          createElement('button', { type: 'button', className: 'dsh-diagram-view-gallery-button', 'aria-label': t('gallery.zoomOut'), title: t('gallery.zoomOut'), disabled: view.zoom <= GALLERY_MIN_SCALE + 0.001, onClick: () => { zoomBy(-GALLERY_ZOOM_STEP) } }, '−'),
+          createElement('button', { type: 'button', className: 'dsh-diagram-view-gallery-button', 'aria-label': t('gallery.zoomIn'), title: t('gallery.zoomIn'), disabled: view.zoom >= GALLERY_MAX_SCALE - 0.001, onClick: () => { zoomBy(GALLERY_ZOOM_STEP) } }, '+'),
+          createElement('button', { type: 'button', className: 'dsh-diagram-view-gallery-button', 'aria-label': t('gallery.zoomReset'), title: t('gallery.zoomReset'), onClick: () => { setView(prev => ({ ...prev, zoom: prev.base > 0 ? 1 / prev.base : 1, x: 0, y: 0 })) } }, '1:1'),
+          createElement('button', { type: 'button', className: 'dsh-diagram-view-gallery-button', onClick: copySource, title: t('gallery.copySource') }, t('gallery.copySource')),
+          createElement('button', { type: 'button', className: 'dsh-diagram-view-gallery-button', onClick: downloadSvg, title: t('gallery.download') }, t('gallery.download')),
+          createElement('button', { type: 'button', className: 'dsh-diagram-view-gallery-button', 'aria-label': t('gallery.close'), title: t('gallery.close'), onClick: () => { galleryActions.close() } }, '✕'),
+        ),
+        createElement('div', {
+          ref: stageRef,
+          className: 'dsh-diagram-view-gallery-stage',
+          onPointerDown: onStagePointerDown,
+          onPointerMove: onStagePointerMove,
+          onPointerUp: endPan,
+          onPointerCancel: endPan,
+          onClick: onStageClick,
+          onDoubleClick: onStageDoubleClick,
+        },
+          createElement('div', {
+            ref: canvasRef,
+            className: 'dsh-diagram-view-gallery-canvas',
+            'data-panning': panning ? 'true' : 'false',
+            style: { transform: 'translate(' + view.x + 'px, ' + view.y + 'px) scale(' + effectiveScale + ')' },
+            dangerouslySetInnerHTML: { __html: active.svg },
+          }),
+        ),
+        single ? null : createElement('div', { className: 'dsh-diagram-view-gallery-footer' },
+          createElement('div', { className: 'dsh-diagram-view-gallery-nav' },
+            createElement('button', { type: 'button', className: 'dsh-diagram-view-gallery-button', 'aria-label': t('gallery.prev'), title: t('gallery.prev'), disabled: activeIndex <= 0, onClick: () => { goTo(activeIndex - 1) } }, '‹'),
+            createElement('span', { className: 'dsh-diagram-view-gallery-counter' }, t('gallery.counter', { index: activeIndex + 1, total: items.length })),
+            createElement('button', { type: 'button', className: 'dsh-diagram-view-gallery-button', 'aria-label': t('gallery.next'), title: t('gallery.next'), disabled: activeIndex >= items.length - 1, onClick: () => { goTo(activeIndex + 1) } }, '›'),
+          ),
+          createElement('div', { className: 'dsh-diagram-view-gallery-thumbs' },
+            items.map(item => createElement('button', {
+              key: item.id,
+              type: 'button',
+              className: 'dsh-diagram-view-gallery-thumb',
+              'data-active': item.id === active.id ? 'true' : 'false',
+              'aria-label': item.title ?? t('diagram.label'),
+              title: item.title ?? t('diagram.label'),
+              onClick: () => { galleryActions.navigate(item.id) },
+              dangerouslySetInnerHTML: { __html: item.svg },
+            })),
+          ),
+        ),
+      )
+    }
+
+    /** Gallery overlay entry: renders nothing while the gallery is closed. */
+    function GalleryOverlay(props) {
+      const state = useStoreValue(galleryStore)
+      if (state.open === null) return null
+      return createElement(GalleryOverlayActive, { ...props, state })
+    }
+
+    return {
+      inject: ['slots', 'locale', 'theme', 'documentPreviews'],
+      apply(ctx) {
+        // One stylesheet for every fence and the gallery, owned by the plugin.
+        ctx.effect(() => {
+          const element = document.createElement('style')
+          element.setAttribute('data-plugin', 'diagram-view')
+          element.textContent = LAYER_CSS
+          document.head.appendChild(element)
+          return () => { element.remove() }
+        }, 'diagram-view: layer styles')
+        ctx.effect(() => ctx.locale.register(NS, DICTIONARIES), 'diagram-view: dictionaries')
+        const boundT = ctx.locale.bind(NS)
+        const schemeSource = {
+          getSnapshot: () => ctx.theme.getTheme().active.colorScheme,
+          subscribe: listener => ctx.on('theme/change', listener),
+        }
+        ctx.slots.inject('conversation.chat.markdown.fence', () => ctx.slots.register({
+          name: 'conversation.chat.markdown.fence',
+          key: 'mermaid',
+          id: MERMAID_LAYER_ID,
+          locale: NS,
+          inject: () => ({ schemeSource }),
+        }, MermaidFenceLayer))
+        for (const key of ['echarts', 'echart', 'chart']) {
+          ctx.slots.inject('conversation.chat.markdown.fence', () => ctx.slots.register({
+            name: 'conversation.chat.markdown.fence',
+            key,
+            id: ECHARTS_LAYER_ID,
+            locale: NS,
+            inject: () => ({ schemeSource }),
+          }, EchartsFenceLayer))
+        }
+        ctx.slots.inject('conversation.chat.markdown.fence', () => ctx.slots.register({
+          name: 'conversation.chat.markdown.fence',
+          key: 'wavedrom',
+          id: WAVEDROM_LAYER_ID,
+          locale: NS,
+        }, WavedromFenceLayer))
+        ctx.slots.inject('conversation.chat.markdown.fence', () => ctx.slots.register({
+          name: 'conversation.chat.markdown.fence',
+          key: 'callout',
+          id: CALLOUT_LAYER_ID,
+          locale: NS,
+        }, CalloutFenceLayer))
+        // Workspace file preview: a diagram-aware Markdown implementation
+        // registered beside the builtin one. Extension priority wins the
+        // automatic selection, and the builtin stays selectable in the
+        // preview toolbar as the fallback implementation.
+        ctx.effect(() => {
+          const previews = ctx.documentPreviews
+          if (previews === undefined || typeof previews.register !== 'function') return () => {}
+          return previews.register({
+            id: DOCUMENT_MARKDOWN_ID,
+            extensions: ['md', 'markdown'],
+            priority: 'extension',
+            title: () => boundT('document.markdown'),
+            loading: 'text-pages',
+            wrap: false,
+          })
+        }, 'diagram-view: document preview metadata')
+        ctx.effect(() => ctx.slots.inject('sidebar.right.tab.document', () => ctx.slots.register(
+          {
+            name: 'sidebar.right.tab.document',
+            key: DOCUMENT_MARKDOWN_ID,
+            locale: NS,
+          },
+          // The theme source rides a plain prop through this wrapper: a
+          // registration-level inject would compete with the slot's own
+          // declared hook injection.
+          props => createElement(MarkdownDiagramBody, { ...props, schemeSource }),
+        )), 'diagram-view: document preview body')
+        // A read-only diagnostics provider for live inspection through the
+        // client Cordis inspect registry: what the platform's module table
+        // resolves on this page, and what the document preview captured.
+        ctx.effect(() => {
+          if (typeof ctx.get !== 'function') return
+          const registry = ctx.get('cordisInspect')
+          if (registry === undefined || typeof registry.register !== 'function') return
+          const probe = spec => {
+            try {
+              const module = loaderRequire(spec)
+              const object = module !== null && typeof module === 'object' ? module : undefined
+              return {
+                ok: true,
+                keys: object === undefined ? [] : Object.keys(object).slice(0, 40),
+                markdownText: object === undefined ? undefined : typeof object.MarkdownText,
+                markdownDelegateProvider: object === undefined ? undefined : typeof object.MarkdownDelegateProvider,
+                fenceCodeBlock: object === undefined ? undefined : typeof object.FenceCodeBlock,
+              }
+            } catch (error) { return { ok: false, error: describeError(error) } }
+          }
+          let registered
+          try {
+            registered = registry.register({
+              manifest: {
+                id: 'diagram-view-diagnostics',
+                description: 'Live diagram-view diagnostics: platform module resolution and document preview state.',
+                methods: [{
+                  name: 'state',
+                  description: 'Captured diagnostics and live module-table probes.',
+                  inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+                  outputSchema: { description: 'Diagnostics data.' },
+                }],
+              },
+              query: async (method, input, context) => {
+                if (method !== 'state') throw new Error('unknown method "' + method + '"')
+                const previews = typeof ctx.get === 'function' ? ctx.get('documentPreviews') : undefined
+                const gallery = galleryStore.get()
+                const galleryRoot = typeof document === 'object' && document !== null
+                  ? document.querySelector('.dsh-diagram-view-gallery') : null
+                const canvas = galleryRoot === null ? null : galleryRoot.querySelector('.dsh-diagram-view-gallery-canvas')
+                const canvasHtml = canvas === null ? '' : canvas.innerHTML
+                const stageSvg = canvas === null ? null : canvas.querySelector('svg')
+                const stageRect = stageSvg === null ? null : stageSvg.getBoundingClientRect()
+                const thumbs = galleryRoot === null ? [] : [...galleryRoot.querySelectorAll('.dsh-diagram-view-gallery-thumb')]
+                const stamps = typeof document === 'object' && document !== null
+                  ? [...document.querySelectorAll('[data-dsh-diagram-view-diagram]')]
+                    .map(node => node.getAttribute('data-dsh-diagram-view-diagram'))
+                  : []
+                const open = gallery.open
+                const sorted = open === null ? [] : itemsInDomOrder(gallery.items
+                  .filter(item => item.sessionId === open.sessionId)).map(item => item.id)
+                return {
+                  domStamps: stamps,
+                  sortedItemIds: sorted,
+                  pluginVersion: PLUGIN_VERSION,
+                  generations: shared.generations.slice(-8),
+                  sessionId: context === undefined || context.sessionId === undefined ? null : context.sessionId,
+                  reactComponent: typeof React.Component,
+                  reactProbe: probe('react'),
+                  primitives: {
+                    loaded: primitivesModule != null,
+                    error: primitivesError === undefined ? null : primitivesError,
+                    liveProbe: probe('@deepseek-ai/dsh-client-ui-primitives'),
+                  },
+                  documentPreviews: previews === undefined ? 'unavailable' : 'available',
+                  dom: {
+                    overlayOpen: galleryRoot !== null,
+                    titleText: galleryRoot === null ? null
+                      : (galleryRoot.querySelector('.dsh-diagram-view-gallery-title')?.textContent ?? null),
+                    counterText: galleryRoot === null ? null
+                      : (galleryRoot.querySelector('.dsh-diagram-view-gallery-counter')?.textContent ?? null),
+                    thumbCount: thumbs.length,
+                    activeThumbIndex: thumbs.findIndex(thumb => thumb.getAttribute('data-active') === 'true'),
+                    canvasSvgCount: canvas === null ? 0 : canvas.querySelectorAll('svg').length,
+                    canvasHtmlLength: canvasHtml.length,
+                    canvasHasEchartsTitle: canvasHtml.includes('预览渲染覆盖'),
+                    canvasHasMermaidClass: /flowchart|sequenceDiagram|cluster|edgePath/.test(canvasHtml),
+                    stageSvg: stageSvg === null ? null : {
+                      widthAttr: stageSvg.getAttribute('width'),
+                      heightAttr: stageSvg.getAttribute('height'),
+                      viewBoxAttr: stageSvg.getAttribute('viewBox'),
+                      renderedWidth: stageRect === null ? null : Math.round(stageRect.width),
+                      renderedHeight: stageRect === null ? null : Math.round(stageRect.height),
+                    },
+                  },
+                  gallery: {
+                    open: gallery.open,
+                    items: gallery.items.map(item => ({
+                      id: item.id,
+                      title: item.title,
+                      stale: item.stale === true,
+                      sessionId: item.sessionId,
+                      svgLength: typeof item.svg === 'string' ? item.svg.length : 0,
+                    })),
+                    log: galleryLog.slice(-48),
+                  },
+                }
+              },
+            })
+          } catch (error) {
+            // An older materialized copy of this bundle still holds the
+            // provider id; it reads the same window-shared store, so letting
+            // it serve is safe.
+            if (typeof console !== 'undefined' && typeof console.warn === 'function') {
+              console.warn('diagram-view: diagnostics provider already registered:', error)
+            }
+          }
+          return registered
+        }, 'diagram-view: diagnostics provider')
+        ctx.slots.inject('shell.overlay', () => ctx.slots.register({
+          name: 'shell.overlay',
+          id: OVERLAY_ID,
+          order: 50,
+          locale: NS,
+        }, GalleryOverlay))
+      },
+    }
+  },
+})

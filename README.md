@@ -1,0 +1,95 @@
+# @local/dsh-diagram-view
+
+为 DeepSeek Harness 的聊天消息与工作区 `.md` 预览渲染**图表围栏**与**提示块**，并提供会话级**图库（gallery）**。原名 `dsh-mermaid-view`，因早已不止 mermaid 而更名。
+
+## 功能
+
+### 1. 围栏渲染（聊天 + 文档预览同一套）
+
+| 围栏语言 | 说明 |
+| --- | --- |
+| ` ```mermaid ` | flowchart / sequence / gantt 等，跟随明暗主题重渲染 |
+| ` ```echarts `（或 `echart` / `chart`） | JSON5 宽容解析（支持注释、尾逗号），**绝不执行代码**；跟随明暗主题 |
+| ` ```wavedrom ` | 时序波，固定浅色面板（官方暗色皮肤对比度不足） |
+| ` ```callout ` | 提示块：meta 写法 ` ```callout important `，或首行 `[!WARNING]` 标记 |
+
+流式输出期间显示原始代码块，消息停止流式后再渲染，避免半张图闪烁。
+
+### 示例
+
+用工作区预览打开本文件，下面的围栏就是本插件的自演示（源码即所见）：
+
+```mermaid
+flowchart LR
+  U[用户发送消息] --> F{围栏语言?}
+  F -->|mermaid| M[流程图]
+  F -->|echarts| C[图表]
+  F -->|wavedrom| W[时序波]
+```
+
+```echarts
+{
+  // JSON5：支持注释与尾逗号
+  "title": { "text": "季度示例", "left": "center" },
+  "tooltip": {},
+  "xAxis": { "type": "category", "data": ["Q1", "Q2", "Q3", "Q4"] },
+  "yAxis": { "type": "value" },
+  "series": [{ "type": "bar", "data": [82, 95, 88, 91] }]
+}
+```
+
+```wavedrom
+{ signal: [
+  { name: 'clk', wave: 'p........' },
+  { name: 'req', wave: '01......0' },
+  { name: 'ack', wave: '0.......1' }
+] }
+```
+
+```callout important
+meta 写法：语言行直接带类型，如 ```callout important`。
+```
+
+```callout
+[!TIP]
+标记写法：首行用 [!WARNING] / [!TIP] 等 Markdown 标记。
+```
+
+
+### 2. 会话画廊
+
+- 点击卡片右上 **⤢** 打开全屏画廊，浏览当前会话的全部图表；
+- `←` / `→`（或 `A` / `D`）翻页，`Esc` 关闭；底部缩略图条 + 计数 + 标题；
+- 滚轮缩放、双击切换 1:1、可拖拽平移（放大时）、复制源码、下载 SVG；
+- 按会话作用域隔离；画廊状态挂在 `window` 单例上，插件热升级不打断浏览。
+
+### 3. 工作区 `.md` 预览
+
+接管 `md` / `markdown` 扩展的文档预览（右侧栏 tab）：frontmatter 元数据、同款围栏渲染。预览中的卡片**正文不可点击**（避免误触全屏画廊），⤢ 仍可打开画廊。
+
+### 4. 诊断通道（client Inspect）
+
+注册只读 provider `diagram-view-diagnostics`，`state` 方法返回：插件世代、React/基础组件探测、图库条目与 48 条事件环日志、画廊打开时的 DOM 排序/印章/快照探针。
+
+## 构建 / 测试
+
+构建环境在相邻目录 `../mermaid-build`（esbuild iife + 内联 vendor）：
+
+```powershell
+node build.mjs        # 产出 ../dsh-diagram-view/client.js
+node smoke.mjs        # 物化 + 槽注册断言
+node render-test.mjs  # jsdom + React 18 挂载渲染
+node gallery-test.mjs # 画廊交互流（点击打开、键盘翻页、缩略图）
+```
+
+安装/升级到 DSH 桌面：先 `remove_bundle` 旧包，再 `install_bundle` 本目录（热升级即时生效，无需刷新页面）。
+
+## 版本
+
+- **1.5.0** — 包更名 `dsh-mermaid-view` → `dsh-diagram-view`；根因修复：echarts 快照 SVG 携带的内联 `position:absolute` 样式会逃出缩略图按钮、铺满画廊覆盖一切（快照净化 + CSS 双保险）。
+- 1.4.x — 窗口单例共享状态（热升级分裂修复）、stale 去重、DOM 快照探针、画廊 z-index、预览卡片禁点击等系列加固。
+- 1.0–1.3 — mermaid / 画廊 / echarts + wavedrom / callout / 工作区预览。
+
+## 致谢
+
+画廊交互灵感来自 [AionUi](https://github.com/iOfficeAI/AionUi)（Apache-2.0），全部行为重新实现，未复制其代码。
