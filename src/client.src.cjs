@@ -32,7 +32,7 @@ const loadJson5 = () => require('./vendor.json5.cjs')
 const NS = 'diagram-view'
 
 /** Version reported by the diagnostics provider. */
-const PLUGIN_VERSION = '1.8.0'
+const PLUGIN_VERSION = '1.8.1'
 
 /** Slot-layer ids; fresh ids add layers beside Chat's math and diff layers. */
 const MERMAID_LAYER_ID = '@local/dsh-diagram-view/fence/mermaid'
@@ -772,8 +772,6 @@ const LAYER_CSS = `
 .dsh-diagram-view-card-body{padding:12px 14px;overflow-x:auto}
 .dsh-diagram-view-diagram{display:flex;cursor:zoom-in}
 .dsh-diagram-view-math{cursor:zoom-in}
-.dsh-diagram-view-math[data-card-open="false"]{cursor:default}
-.dsh-diagram-view-diagram[data-card-open="false"]{cursor:default}
 .dsh-diagram-view-diagram svg{margin:0 auto;flex:0 0 auto;height:auto}
 .dsh-diagram-view-echarts{flex:1 1 auto;min-width:0;height:${ECHARTS_HEIGHT}px;cursor:default}
 .dsh-diagram-view-echarts svg{margin:0;flex:none}
@@ -1111,7 +1109,7 @@ window.__ModuleLoader__.load({
             className: 'dsh-diagram-view-diagram',
             role: 'img',
             'aria-label': t('diagram.label'),
-            ...(documentBody === true ? { 'data-card-open': 'false' } : { onClick: diagramClickGuard(openGallery) }),
+            onDoubleClick: diagramClickGuard(openGallery),
             dangerouslySetInnerHTML: { __html: state.svg },
           }),
         }),
@@ -1269,7 +1267,7 @@ window.__ModuleLoader__.load({
             className: 'dsh-diagram-view-diagram dsh-diagram-view-wave',
             role: 'img',
             'aria-label': t('wavedrom.label'),
-            ...(documentBody === true ? { 'data-card-open': 'false' } : { onClick: diagramClickGuard(openGallery) }),
+            onDoubleClick: diagramClickGuard(openGallery),
             dangerouslySetInnerHTML: { __html: state.svg },
           }),
         }),
@@ -1373,9 +1371,7 @@ window.__ModuleLoader__.load({
           className: 'dsh-diagram-view-math',
           role: 'math',
           'aria-label': t('gallery.kind.math'),
-          ...(documentBody === true
-            ? { 'data-card-open': 'false' }
-            : { onClick: diagramClickGuard(openGallery) }),
+          onDoubleClick: diagramClickGuard(openGallery),
         },
           createElement(FenceMathBlock, { code })),
       })
