@@ -189,6 +189,8 @@ DiagramPlugin o-- Gallery
 
 ## 构建 / 测试
 
+未实现的想法与已知限制见 [TODO.md](TODO.md)。
+
 构建环境在相邻目录 `../mermaid-build`（esbuild iife + 内联 vendor）：
 
 ```powershell
