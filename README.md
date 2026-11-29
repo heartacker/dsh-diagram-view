@@ -11,7 +11,8 @@
 | ` ```mermaid `（` ```diagram ` 别名同样识别） | flowchart / sequence / gantt 等，跟随明暗主题重渲染 |
 | ` ```echarts `（或 `echart` / `chart`） | JSON5 宽容解析（支持注释、尾逗号），**绝不执行代码**；跟随明暗主题 |
 | ` ```wavedrom ` | 时序波，固定浅色面板（官方暗色皮肤对比度不足） |
-| ` ```plantuml ` / ` ```uml ` | **PlantUML UML 图**：源码经 `deflate-raw` 压缩 + PlantUML 字符表编码，由官方渲染服务出图（需联网；离线/失败回退源码块）；进卡片、进画廊 |
+| ` ```plantuml ` / ` ```uml ` | **PlantUML UML 图**：源码经 `deflate-raw` 压缩 + PlantUML 字符表编码，由官方渲染服务出图；**默认显示源码**（联网渲染是可选项，点「预览」才请求）；离线/失败回退源码块；进卡片、进画廊 |
+| ` ![alt](https://…) ` 网络图片 | `.md` 预览中的**远程图片默认不加载**：转写为占位卡（🖼 + 说明 + 「点击加载网络图片」按钮），点击才发起请求；失败可重试；代码围栏内的图片语法与相对路径图片不受影响 |
 | ` $$ … $$ ` 块级公式 | **双美元数学块**在 `.md` 预览中与 ` ```math ` 同款渲染（渲染前自动转写；代码围栏内的 `$$` 不受影响，未闭合块原样保留） |
 | `> [!NOTE]` 引用块 | **GitHub 风格 alert**（`[!NOTE/TIP/IMPORTANT/WARNING/CAUTION]` 开头的引用块）：`.md` 预览走渲染前转写；**聊天**里由常驻 DOM 适配器就地美化（MutationObserver 只改属性/类名/标记文本，不动节点结构，流式重渲染自动重处理） |
 | ` ```math ` | LaTeX 公式，委托平台 `FenceMathBlock`（KaTeX 管线）渲染，聊天与预览同源 |
@@ -73,7 +74,7 @@ $$
 
 行内写法：质能方程 $E = mc^2$；积分 $\int_0^1 x^2\,dx = \tfrac{1}{3}$；括号形式 \( \sqrt{a^2+b^2} \)。（行内与 `$$` 是否渲染取决于宿主的 Markdown 管线；`math` 围栏由本插件保证。）
 
-### PlantUML 示例（1.10.0 起，需联网）
+### PlantUML 示例（1.10.0 起；1.11.0 起默认源码，点「预览」联网渲染）
 
 ```plantuml
 @startuml
@@ -164,6 +165,7 @@ node gallery-test.mjs # 画廊交互流（点击打开、键盘翻页、缩略�
 
 ## 版本
 
+- **1.11.0** — **联网内容默认不自动加载**：PlantUML 默认源码视图（点「预览」才请求渲染服务）；`.md` 预览中的远程图片转写为「点击加载」占位卡（`dsh-image` 围栏，代码块内/相对路径不受影响）；plantuml 画廊缩略图 `loading="lazy"`。
 - **1.10.1** — 聊天里的 **GitHub 风格 alert 引用块**（`> [!NOTE]` 等）也能渲染了：宿主不开放聊天 markdown 文本层，插件改走 DOM 适配器 —— 常驻 overlay + MutationObserver 就地重排版引用块，不与 React reconciliation 冲突。
 - **1.10.0** — 新增 **PlantUML/UML** 支持（`​```plantuml` / `​```uml`）：官方渲染服务出图，无需 Java；`​```diagram` 注册为 mermaid 别名；预览端 fence 派发表补齐全部新键；测试的 MarkdownText 桩升级为真实围栏拆分派发（端到端断言 GitHub alert、`$$` 块与 callout 渲染）。
 - **1.9.8** — `.md` 预览支持双美元块级公式（`$$…$$`）：渲染前自动转写为 ` ```math ` 围栏；代码块内的 `$$` 不受影响，未闭合（流式中）块原样保留。

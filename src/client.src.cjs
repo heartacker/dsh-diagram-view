@@ -32,7 +32,7 @@ const loadJson5 = () => require('./vendor.json5.cjs')
 const NS = 'diagram-view'
 
 /** Version reported by the diagnostics provider. */
-const PLUGIN_VERSION = '1.10.1'
+const PLUGIN_VERSION = '1.11.0'
 
 /** Slot-layer ids; fresh ids add layers beside Chat's math and diff layers. */
 const MERMAID_LAYER_ID = '@local/dsh-diagram-view/fence/mermaid'
@@ -53,6 +53,9 @@ const PANEL_ID = 'diagrams'
 
 /** Slot-layer id of the PlantUML fence. */
 const PLANTUML_LAYER_ID = '@local/dsh-diagram-view/fence/plantuml'
+
+/** Slot-layer id of the deferred network image fence. */
+const IMAGE_LAYER_ID = '@local/dsh-diagram-view/fence/image'
 
 /** Official rendering service; the fence only ever loads an <img> from it. */
 const PLANTUML_BASE = 'https://www.plantuml.com/plantuml/svg/'
@@ -202,7 +205,12 @@ const DICTIONARIES = {
     'callout.type.caution': '当心',
     'gallery.kind.math': '公式',
     'gallery.kind.plantuml': 'UML',
+    'gallery.kind.image': '网络图片',
     'plantuml.failed': 'PlantUML 渲染不可用：需要联网访问官方渲染服务。',
+    'image.load': '点击加载网络图片',
+    'image.failed': '图片加载失败',
+    'image.retry': '重试',
+    'image.invalid': '不是有效的图片地址（首行应为 http(s) 链接）。',
     'gallery.kind.mermaid': 'Mermaid 图',
     'gallery.kind.echarts': 'ECharts 图',
     'gallery.kind.wavedrom': 'WaveDrom 时序',
@@ -252,7 +260,12 @@ const DICTIONARIES = {
     'callout.type.caution': 'Caution',
     'gallery.kind.math': 'Math',
     'gallery.kind.plantuml': 'UML',
+    'gallery.kind.image': 'Image',
     'plantuml.failed': 'PlantUML rendering unavailable: the official rendering service needs network access.',
+    'image.load': 'Click to load the network image',
+    'image.failed': 'The image failed to load',
+    'image.retry': 'Retry',
+    'image.invalid': 'Not a valid image address (the first line should be an http(s) URL).',
     'gallery.kind.mermaid': 'Mermaid diagram',
     'gallery.kind.echarts': 'ECharts chart',
     'gallery.kind.wavedrom': 'WaveDrom timing',
@@ -814,6 +827,13 @@ const LAYER_CSS = `
 .dsh-diagram-view-diagram{display:flex;cursor:zoom-in}
 .dsh-diagram-view-math{cursor:zoom-in}
 .dsh-diagram-view-plantuml{display:block;max-width:100%;height:auto;cursor:zoom-in}
+.dsh-diagram-view-image{display:block;max-width:100%;height:auto}
+.dsh-diagram-view-image-ph{display:flex;flex-direction:column;align-items:center;gap:8px;padding:26px 16px;border:1px dashed var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-layer-2)}
+.dsh-diagram-view-image-glyph{font-size:22px;line-height:1}
+.dsh-diagram-view-image-alt{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;color:var(--dsw-alias-label-primary)}
+.dsh-diagram-view-image-note{font-size:12px;color:var(--dsw-alias-label-secondary)}
+.dsh-diagram-view-image-load{padding:6px 14px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font-size:12.5px;cursor:pointer}
+.dsh-diagram-view-image-load:hover{border-color:var(--dsw-alias-brand-primary)}
 .dsh-diagram-view-gallery-canvas img,.dsh-diagram-view-gallery-thumb img,.dsh-diagram-view-library-thumb img{max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain;display:block;position:static!important}
 .dsh-diagram-view-diagram svg{margin:0 auto;flex:0 0 auto;height:auto}
 .dsh-diagram-view-echarts{flex:1 1 auto;min-width:0;height:${ECHARTS_HEIGHT}px;cursor:default}
@@ -1102,6 +1122,7 @@ window.__ModuleLoader__.load({
       math: MathFenceLayer,
       plantuml: PlantUmlFenceLayer,
       uml: PlantUmlFenceLayer,
+      'dsh-image': ImageFenceLayer,
     }
 
     /**
@@ -1216,7 +1237,9 @@ window.__ModuleLoader__.load({
      */
     function PlantUmlFenceLayer({ code, streaming, children, sessionId, t = fallbackT }) {
       const [state, setState] = useState({ status: 'pending' })
-      const [sourceView, setSourceView] = useState(false)
+      // Network rendering is opt-in: show the source until the user asks
+      // for the preview, so no request leaves the machine by default.
+      const [sourceView, setSourceView] = useState(true)
       const [copyNote, copySource] = useCopyNote()
       const slot = useDiagramSlot()
 
@@ -1246,7 +1269,7 @@ window.__ModuleLoader__.load({
         return () => { cancelled = true }
       }, [code, streaming])
 
-      const gallerySvg = state.status === 'img' ? '<img alt="plantuml" src="' + state.src + '">' : null
+      const gallerySvg = state.status === 'img' ? '<img alt="plantuml" loading="lazy" src="' + state.src + '">' : null
       useGalleryItem(sessionId, slot.id, gallerySvg, code, titleFromCode(code, 'plantuml') ?? t('gallery.kind.plantuml'), 'plantuml')
 
       const openGallery = () => {
@@ -1656,6 +1679,33 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * Rewrite remote markdown images (![alt](https://...)) into dsh-image
+     * fences before the markdown renders, so network pictures load only on
+     * request. A fence state machine skips image syntax inside code fences;
+     * relative and resource-path images are untouched.
+     */
+    function remoteImagesToFences(source) {
+      if (typeof source !== 'string' || !/!\[[^\]]*\]\(https?:/.test(source)) return source
+      const lines = source.split('\n')
+      const out = []
+      let inCodeFence = false
+      for (const line of lines) {
+        if (/^[ \t]*(```|~~~)/.test(line)) {
+          inCodeFence = !inCodeFence
+          out.push(line)
+          continue
+        }
+        if (inCodeFence === true) {
+          out.push(line)
+          continue
+        }
+        out.push(line.replace(/!\[([^\]]*)\]\((https?:\/\/[^)\s]+)(?:\s+"[^"]*")?\)/g,
+          (all, alt, url) => '```dsh-image\n' + url + '\n' + alt.replace(/\n/g, ' ') + '\n```'))
+      }
+      return out.join('\n')
+    }
+
+    /**
      * Rewrite $$ display-math blocks into math fences before the markdown
      * renders, so block formulas get the same FenceMathBlock pipeline as
      * ```math fences. A line-based fence state machine skips $$ inside code
@@ -1761,6 +1811,81 @@ window.__ModuleLoader__.load({
       return null
     }
 
+    /**
+     * One deferred network image: the preview rewrites remote markdown
+     * images into dsh-image fences, and this layer keeps the request opt-in
+     * - a placeholder card until the user clicks load, then the real img.
+     * Load failures fall back to a retry card.
+     */
+    function ImageFenceLayer({ code, streaming, children, sessionId, t = fallbackT }) {
+      const parsed = useMemo(() => {
+        const lines = (code ?? '').replace(/\r\n/g, '\n').split('\n')
+        const url = (lines[0] ?? '').trim()
+        const alt = lines.slice(1).join('\n').trim()
+        return url.startsWith('http') ? { url, alt } : null
+      }, [code])
+      const [loaded, setLoaded] = useState(false)
+      const [failed, setFailed] = useState(false)
+      const [sourceView, setSourceView] = useState(false)
+      const [copyNote, copySource] = useCopyNote()
+      const slot = useDiagramSlot()
+
+      useEffect(() => { setLoaded(false); setFailed(false) }, [parsed])
+
+      const gallerySvg = parsed !== null && loaded === true && failed !== true
+        ? '<img alt="" loading="lazy" src="' + parsed.url + '">'
+        : null
+      useGalleryItem(sessionId, slot.id, gallerySvg, parsed === null ? (code ?? '') : parsed.url,
+        parsed !== null && parsed.alt !== '' ? parsed.alt : t('gallery.kind.image'), 'image')
+
+      const openGallery = () => {
+        if (gallerySvg !== null && sessionId !== undefined) galleryActions.open(sessionId, slot.id)
+      }
+
+      if (parsed === null) {
+        return createElement(ErrorCard, { t, text: t('image.invalid') }, children)
+      }
+      if (streaming === true) return children
+      return createElement('div', { className: 'dsh-diagram-view' },
+        createElement(DiagramCard, {
+          t,
+          lang: 'image',
+          openGallery,
+          galleryId: slot.id,
+          sourceView,
+          onToggleSource: setSourceView,
+          copyNote,
+          onCopySource: () => { copySource(parsed.url) },
+          content: sourceView === true ? children : failed === true
+            ? createElement('div', { className: 'dsh-diagram-view-image-ph' },
+                createElement('span', { className: 'dsh-diagram-view-image-note' }, t('image.failed')),
+                createElement('button', {
+                  type: 'button',
+                  className: 'dsh-diagram-view-image-load',
+                  onClick: () => { setFailed(false); setLoaded(true) },
+                }, t('image.retry')))
+            : loaded === true
+              ? createElement('img', {
+                  className: 'dsh-diagram-view-image',
+                  src: parsed.url,
+                  alt: parsed.alt === '' ? parsed.url : parsed.alt,
+                  onError: () => { setFailed(true) },
+                  onDoubleClick: diagramDoubleClick(openGallery),
+                })
+              : createElement('div', { className: 'dsh-diagram-view-image-ph' },
+                  createElement('span', { className: 'dsh-diagram-view-image-glyph' }, '🖼'),
+                  createElement('span', { className: 'dsh-diagram-view-image-alt' },
+                    parsed.alt === '' ? parsed.url : parsed.alt),
+                  createElement('span', { className: 'dsh-diagram-view-image-note' }, t('image.load')),
+                  createElement('button', {
+                    type: 'button',
+                    className: 'dsh-diagram-view-image-load',
+                    onClick: () => { setLoaded(true) },
+                  }, t('image.load'))),
+        }),
+      )
+    }
+
     /** The never-blank fallback: an error note plus the raw file text. */
     function documentFallback(text, note, t) {
       return createElement('div', { className: 'dsh-diagram-view-document', 'data-diagram-view-fallback': 'true' },
@@ -1845,7 +1970,7 @@ window.__ModuleLoader__.load({
       }, [primitives, labels, sessionId, t, schemeSource])
       const text = content !== null && typeof content === 'object' && content.kind === 'text' ? content.text : ''
       const split = useMemo(() => splitFrontmatter(text), [text])
-      const body = useMemo(() => displayMathToFences(githubAlertsToFences(split === undefined ? text : split.body)), [split, text])
+      const body = useMemo(() => displayMathToFences(githubAlertsToFences(remoteImagesToFences(split === undefined ? text : split.body))), [split, text])
       if (primitives === null) {
         return documentFallback(text, t('document.unavailable') + (primitivesError === undefined ? '' : ' — ' + primitivesError), t)
       }
@@ -2286,6 +2411,13 @@ window.__ModuleLoader__.load({
           id: PLANTUML_LAYER_ID,
           locale: NS,
         }, PlantUmlFenceLayer))
+        // Deferred network images: placeholder until the user clicks load.
+        ctx.slots.inject('conversation.chat.markdown.fence', () => ctx.slots.register({
+          name: 'conversation.chat.markdown.fence',
+          key: 'dsh-image',
+          id: IMAGE_LAYER_ID,
+          locale: NS,
+        }, ImageFenceLayer))
         // The diagram library: an icon in the sidebar panel list (beside
         // Conversation / Schedules / Plugins) whose central panel browses
         // every registered diagram across sessions.
