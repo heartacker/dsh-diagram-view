@@ -32,7 +32,7 @@ const loadJson5 = () => require('./vendor.json5.cjs')
 const NS = 'diagram-view'
 
 /** Version reported by the diagnostics provider. */
-const PLUGIN_VERSION = '1.8.3'
+const PLUGIN_VERSION = '1.9.0'
 
 /** Slot-layer ids; fresh ids add layers beside Chat's math and diff layers. */
 const MERMAID_LAYER_ID = '@local/dsh-diagram-view/fence/mermaid'
@@ -47,6 +47,9 @@ const CALLOUT_LAYER_ID = '@local/dsh-diagram-view/fence/callout'
 
 /** Slot-layer id of the math fence. */
 const MATH_LAYER_ID = '@local/dsh-diagram-view/fence/math'
+
+/** Sidebar panel id shared by the panel-list icon and the main panel key. */
+const PANEL_ID = 'diagrams'
 
 /** Document-preview implementation id shared by metadata and the keyed body. */
 const DOCUMENT_MARKDOWN_ID = '@local/dsh-diagram-view/document/markdown'
@@ -187,6 +190,10 @@ const DICTIONARIES = {
     'gallery.label': '图表画廊',
     'gallery.open': '在画廊中查看',
     'gallery.openHint': '双击打开画廊',
+    'panel.title': '图库',
+    'panel.search': '搜索图表…',
+    'panel.empty': '还没有图表。在聊天或 .md 预览里渲染一个围栏，就会出现在这里。',
+    'panel.session': '会话',
     'card.preview': '预览',
     'card.source': '源码',
     'gallery.close': '关闭画廊',
@@ -231,6 +238,10 @@ const DICTIONARIES = {
     'gallery.label': 'Diagram gallery',
     'gallery.open': 'Open in gallery',
     'gallery.openHint': 'Double-click to open the gallery',
+    'panel.title': 'Diagrams',
+    'panel.search': 'Search diagrams…',
+    'panel.empty': 'No diagrams yet. Render a fence in chat or the .md preview and it lands here.',
+    'panel.session': 'Session',
     'card.preview': 'Preview',
     'card.source': 'Source',
     'gallery.close': 'Close gallery',
@@ -816,7 +827,23 @@ const LAYER_CSS = `
 .dsh-diagram-view-gallery-thumb{flex:0 0 auto;width:72px;height:48px;padding:2px;border:2px solid transparent;border-radius:7px;background:var(--dsw-alias-bg-layer-2);overflow:hidden;cursor:pointer}
 .dsh-diagram-view-gallery-thumb[data-active="true"]{border-color:var(--dsw-alias-brand-primary)}
 .dsh-diagram-view-gallery-thumb svg{width:100%;height:100%;display:block}
-.dsh-diagram-view-gallery-thumb svg,.dsh-diagram-view-gallery-canvas svg{position:static!important;left:auto!important;top:auto!important;right:auto!important;bottom:auto!important}
+.dsh-diagram-view-gallery-thumb svg,.dsh-diagram-view-gallery-canvas svg,.dsh-diagram-view-library-thumb svg{position:static!important;left:auto!important;top:auto!important;right:auto!important;bottom:auto!important}
+.dsh-diagram-view-library{flex:1 1 auto;min-width:0;overflow-y:auto;padding:20px 24px;color:var(--dsw-alias-label-primary)}
+.dsh-diagram-view-library-head{display:flex;align-items:center;gap:14px;margin:0 0 18px}
+.dsh-diagram-view-library-title{margin:0;font-size:17px;font-weight:700}
+.dsh-diagram-view-library-search{flex:0 1 320px;min-width:120px;margin-left:auto;padding:7px 12px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font-size:13px}
+.dsh-diagram-view-library-empty{margin:48px auto;max-width:420px;text-align:center;color:var(--dsw-alias-label-secondary);font-size:13.5px;line-height:1.7}
+.dsh-diagram-view-library-group{margin:0 0 22px}
+.dsh-diagram-view-library-group-title{display:flex;align-items:baseline;gap:8px;margin:0 0 10px;font-size:13px;color:var(--dsw-alias-label-secondary)}
+.dsh-diagram-view-library-group-count{padding:1px 8px;border:1px solid var(--dsw-alias-border-l1);border-radius:99px;font-size:11.5px}
+.dsh-diagram-view-library-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}
+.dsh-diagram-view-library-card{display:flex;flex-direction:column;padding:0;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-layer-1);overflow:hidden;cursor:pointer;text-align:start}
+.dsh-diagram-view-library-card:hover{border-color:var(--dsw-alias-brand-primary)}
+.dsh-diagram-view-library-thumb{display:flex;align-items:center;justify-content:center;height:118px;padding:8px;background:var(--dsw-alias-bg-layer-2);overflow:hidden}
+.dsh-diagram-view-library-thumb svg{width:100%;height:100%;display:block}
+.dsh-diagram-view-library-meta{display:flex;flex-direction:column;gap:2px;padding:8px 10px 10px}
+.dsh-diagram-view-library-kind{color:var(--dsw-alias-label-secondary);font-size:11.5px}
+.dsh-diagram-view-library-card-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px;color:var(--dsw-alias-label-primary)}
 .dsh-diagram-view-gallery-button{display:inline-flex;align-items:center;justify-content:center;min-width:30px;height:30px;padding:0 8px;border:1px solid var(--dsw-alias-border-l1);border-radius:7px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font-size:13px;line-height:1;cursor:pointer}
 .dsh-diagram-view-gallery-button:hover{background:var(--dsw-alias-bg-layer-2)}
 .dsh-diagram-view-gallery-button[disabled]{opacity:.45;cursor:default}
@@ -1385,6 +1412,101 @@ window.__ModuleLoader__.load({
       })
     }
 
+    /**
+     * Panel-list icon: a 2x2 diagram grid; the fourth cell carries a small
+     * wave to read as "diagrams", not "apps". currentColor follows the
+     * sidebar's own icon tinting, active adds weight.
+     */
+    function PanelLibraryIcon({ size = 24, active }) {
+      return createElement('svg', {
+        width: size,
+        height: size,
+        viewBox: '0 0 24 24',
+        fill: 'none',
+        stroke: 'currentColor',
+        strokeWidth: active === true ? 2 : 1.6,
+        strokeLinecap: 'round',
+        strokeLinejoin: 'round',
+        'aria-hidden': 'true',
+      },
+        createElement('rect', { x: 3, y: 3, width: 7.5, height: 7.5, rx: 1.6 }),
+        createElement('rect', { x: 13.5, y: 3, width: 7.5, height: 7.5, rx: 1.6 }),
+        createElement('rect', { x: 3, y: 13.5, width: 7.5, height: 7.5, rx: 1.6 }),
+        createElement('path', { d: 'M14 19.5c1-2.6 2.2-2.6 3 0 .8 2.4 2.2 2.4 3-1.5' }),
+      )
+    }
+
+    /**
+     * The diagram library main panel: every diagram the running page has
+     * registered, grouped by session, searchable by title and source. One
+     * click opens the gallery overlay straight onto that diagram.
+     */
+    function DiagramLibraryPanel(props) {
+      const t = props.t ?? fallbackT
+      const state = useStoreValue(galleryStore)
+      const [query, setQuery] = useState('')
+      const groups = useMemo(() => {
+        const needle = query.trim().toLowerCase()
+        const live = state.items.filter(item => item.stale !== true)
+        const filtered = needle === ''
+          ? live
+          : live.filter(item => ((item.title ?? '') + '\n' + (item.code ?? '')).toLowerCase().includes(needle))
+        const bySession = new Map()
+        for (const item of filtered) {
+          const list = bySession.get(item.sessionId)
+          if (list === undefined) bySession.set(item.sessionId, [item])
+          else list.push(item)
+        }
+        return [...bySession.entries()]
+      }, [state.items, query])
+      const total = groups.reduce((sum, [, items]) => sum + items.length, 0)
+
+      return createElement('div', { className: 'dsh-diagram-view-library' },
+        createElement('div', { className: 'dsh-diagram-view-library-head' },
+          createElement('h1', { className: 'dsh-diagram-view-library-title' }, t('panel.title')),
+          createElement('input', {
+            type: 'search',
+            className: 'dsh-diagram-view-library-search',
+            placeholder: t('panel.search'),
+            value: query,
+            'aria-label': t('panel.search'),
+            onChange: event => { setQuery(event.target.value) },
+          }),
+        ),
+        total === 0
+          ? createElement('div', { className: 'dsh-diagram-view-library-empty' }, t('panel.empty'))
+          : groups.map(([sessionId, items]) => createElement('section', {
+              key: sessionId,
+              className: 'dsh-diagram-view-library-group',
+            },
+              createElement('h2', { className: 'dsh-diagram-view-library-group-title' },
+                t('panel.session'), ' ', sessionId.replace(/^session-/, '').slice(0, 8),
+                createElement('span', { className: 'dsh-diagram-view-library-group-count' }, String(items.length))),
+              createElement('div', { className: 'dsh-diagram-view-library-grid' },
+                items.map(item => createElement('button', {
+                  key: item.id,
+                  type: 'button',
+                  className: 'dsh-diagram-view-library-card',
+                  title: item.title ?? t('diagram.label'),
+                  onClick: () => { galleryActions.open(item.sessionId, item.id) },
+                },
+                  createElement('div', {
+                    className: 'dsh-diagram-view-library-thumb',
+                    'aria-hidden': 'true',
+                    dangerouslySetInnerHTML: { __html: item.svg },
+                  }),
+                  createElement('div', { className: 'dsh-diagram-view-library-meta' },
+                    createElement('span', { className: 'dsh-diagram-view-library-kind' },
+                      t('gallery.kind.' + (item.kind ?? 'mermaid'))),
+                    createElement('span', { className: 'dsh-diagram-view-library-card-title' },
+                      item.title ?? t('diagram.label')),
+                  ),
+                )),
+              ),
+            )),
+      )
+    }
+
     /** The never-blank fallback: an error note plus the raw file text. */
     function documentFallback(text, note, t) {
       return createElement('div', { className: 'dsh-diagram-view-document', 'data-diagram-view-fallback': 'true' },
@@ -1828,6 +1950,20 @@ window.__ModuleLoader__.load({
           id: MATH_LAYER_ID,
           locale: NS,
         }, MathFenceLayer))
+        // The diagram library: an icon in the sidebar panel list (beside
+        // Conversation / Schedules / Plugins) whose central panel browses
+        // every registered diagram across sessions.
+        ctx.effect(() => ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
+          name: 'sidebar.panellist',
+          id: PANEL_ID,
+          order: 20,
+          label: () => boundT('panel.title'),
+        }, PanelLibraryIcon)), 'diagram-view: library panel icon')
+        ctx.effect(() => ctx.slots.inject('main', () => ctx.slots.register({
+          name: 'main',
+          key: PANEL_ID,
+          locale: NS,
+        }, DiagramLibraryPanel)), 'diagram-view: library panel')
         // Workspace file preview: a diagram-aware Markdown implementation
         // registered beside the builtin one. Extension priority wins the
         // automatic selection, and the builtin stays selectable in the
