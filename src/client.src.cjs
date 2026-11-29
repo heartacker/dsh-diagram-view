@@ -32,7 +32,7 @@ const loadJson5 = () => require('./vendor.json5.cjs')
 const NS = 'diagram-view'
 
 /** Version reported by the diagnostics provider. */
-const PLUGIN_VERSION = '1.7.0'
+const PLUGIN_VERSION = '1.8.0'
 
 /** Slot-layer ids; fresh ids add layers beside Chat's math and diff layers. */
 const MERMAID_LAYER_ID = '@local/dsh-diagram-view/fence/mermaid'
@@ -186,6 +186,9 @@ const DICTIONARIES = {
     'document.footnotes': '脚注',
     'gallery.label': '图表画廊',
     'gallery.open': '在画廊中查看',
+    'gallery.openHint': '双击打开画廊',
+    'card.preview': '预览',
+    'card.source': '源码',
     'gallery.close': '关闭画廊',
     'gallery.counter': '{index} / {total}',
     'gallery.prev': '上一张',
@@ -227,6 +230,9 @@ const DICTIONARIES = {
     'document.footnotes': 'Footnotes',
     'gallery.label': 'Diagram gallery',
     'gallery.open': 'Open in gallery',
+    'gallery.openHint': 'Double-click to open the gallery',
+    'card.preview': 'Preview',
+    'card.source': 'Source',
     'gallery.close': 'Close gallery',
     'gallery.counter': '{index} / {total}',
     'gallery.prev': 'Previous diagram',
@@ -753,18 +759,25 @@ function itemsInDomOrder(items) {
  */
 const LAYER_CSS = `
 .dsh-diagram-view{margin:2px 0}
-.dsh-diagram-view-frame{position:relative;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-layer-1);padding:14px 16px;overflow-x:auto}
+.dsh-diagram-view-frame{position:relative;display:flex;flex-direction:column;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-layer-1);overflow:hidden}
+.dsh-diagram-view-card-head{display:flex;align-items:center;gap:8px;flex:0 0 auto;padding:4px 8px 4px 10px;background:var(--dsw-alias-bg-layer-2);border-bottom:1px solid var(--dsw-alias-border-l1)}
+.dsh-diagram-view-card-lang{color:var(--dsw-alias-label-secondary);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;line-height:20px}
+.dsh-diagram-view-card-modes{display:flex;align-items:center;gap:2px}
+.dsh-diagram-view-card-mode{border:0;background:transparent;color:var(--dsw-alias-label-secondary);font-size:12px;line-height:20px;padding:1px 7px;border-radius:5px;cursor:pointer}
+.dsh-diagram-view-card-mode[data-active="true"]{color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-1)}
+.dsh-diagram-view-card-actions{margin-left:auto;display:flex;align-items:center;gap:4px}
+.dsh-diagram-view-card-action{display:flex;align-items:center;justify-content:center;width:26px;height:26px;padding:0;border:1px solid transparent;border-radius:6px;background:transparent;color:var(--dsw-alias-label-secondary);font-size:13px;line-height:1;cursor:pointer}
+.dsh-diagram-view-card-action:hover{border-color:var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary)}
+.dsh-diagram-view-card-note{color:var(--dsw-alias-label-secondary);font-size:12px;line-height:20px}
+.dsh-diagram-view-card-body{padding:12px 14px;overflow-x:auto}
 .dsh-diagram-view-diagram{display:flex;cursor:zoom-in}
-.dsh-diagram-view-math{padding:8px 14px;overflow-x:auto;cursor:zoom-in}
+.dsh-diagram-view-math{cursor:zoom-in}
 .dsh-diagram-view-math[data-card-open="false"]{cursor:default}
 .dsh-diagram-view-diagram[data-card-open="false"]{cursor:default}
 .dsh-diagram-view-diagram svg{margin:0 auto;flex:0 0 auto;height:auto}
 .dsh-diagram-view-echarts{flex:1 1 auto;min-width:0;height:${ECHARTS_HEIGHT}px;cursor:default}
 .dsh-diagram-view-echarts svg{margin:0;flex:none}
 .dsh-diagram-view-wave{background:#f9fafb;border-radius:6px;padding:10px;box-shadow:inset 0 0 0 1px var(--dsw-alias-border-l2)}
-.dsh-diagram-view-open{position:absolute;top:6px;right:6px;display:flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:1px solid var(--dsw-alias-border-l1);border-radius:7px;background:var(--dsw-alias-bg-overlay);color:var(--dsw-alias-label-secondary);font-size:14px;line-height:1;cursor:pointer;opacity:0;transition:opacity .12s}
-.dsh-diagram-view-frame:hover .dsh-diagram-view-open,.dsh-diagram-view-open:focus-visible{opacity:1}
-.dsh-diagram-view-frame[data-persistent-open="true"] .dsh-diagram-view-open{opacity:.55}
 .dsh-diagram-view-error{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;margin:2px 0 6px;padding:6px 12px;border:1px solid var(--dsw-alias-border-l1);border-left:3px solid var(--dsw-alias-state-error-primary);border-radius:8px;font-size:12px;line-height:1.5;color:var(--dsw-alias-label-secondary)}
 .dsh-diagram-view-error-text{color:var(--dsw-alias-state-error-primary);font-weight:600}
 .dsh-diagram-view-error-detail{word-break:break-all}
@@ -824,7 +837,7 @@ window.__ModuleLoader__.load({
   id: '@local/dsh-diagram-view',
   factory(loaderRequire) {
     const React = loaderRequire('react')
-    const { createElement, useEffect, useMemo, useRef, useState } = React
+    const { createElement, useCallback, useEffect, useMemo, useRef, useState } = React
 
     /** Subscribe a component to one observable store. */
     function useStoreValue(store) {
@@ -878,24 +891,80 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * The bordered card: corner button plus the caller's diagram content. An
-     * interactive diagram (echarts tooltips, legend toggles) keeps its corner
-     * button persistently visible, since its body clicks belong to the chart.
+     * Card-header copy feedback: a transient note ("copied"/"failed") that
+     * clears itself after 1.5s, shared by every fence layer.
      */
-    function DiagramCard({ t, openGallery, galleryId, content, persistentOpen }) {
+    function useCopyNote() {
+      const [copyNote, setCopyNote] = useState(null)
+      const copySource = useCallback(text => {
+        if (typeof navigator === 'object' && navigator !== null && navigator.clipboard !== undefined
+          && typeof navigator.clipboard.writeText === 'function') {
+          navigator.clipboard.writeText(text).then(() => { setCopyNote('copied') }, () => { setCopyNote('failed') })
+        } else {
+          setCopyNote('failed')
+        }
+      }, [])
+      useEffect(() => {
+        if (copyNote === null) return undefined
+        const timer = window.setTimeout(() => { setCopyNote(null) }, 1500)
+        return () => { window.clearTimeout(timer) }
+      }, [copyNote])
+      return [copyNote, copySource]
+    }
+
+    /**
+     * The bordered card. Its header bar carries the interaction set learned
+     * from AionUi's inline block header: a language badge, a preview/source
+     * view toggle, a copy-source action and the gallery button; double-
+     * clicking the header opens the gallery. The body is the caller's
+     * diagram content (or the host's raw code block in source mode).
+     */
+    function DiagramCard({ t, lang, openGallery, galleryId, content, sourceView, onToggleSource, copyNote, onCopySource }) {
       return createElement('div', {
         className: 'dsh-diagram-view-frame',
         'data-dsh-diagram-view-diagram': galleryId,
-        'data-persistent-open': persistentOpen === true ? 'true' : undefined,
+        'data-source-view': sourceView === true ? 'true' : 'false',
       },
-        createElement('button', {
-          type: 'button',
-          className: 'dsh-diagram-view-open',
-          'aria-label': t('gallery.open'),
-          title: t('gallery.open'),
-          onClick: openGallery,
-        }, '⤢'),
-        content,
+        createElement('div', {
+          className: 'dsh-diagram-view-card-head',
+          title: t('gallery.openHint'),
+          onDoubleClick: openGallery,
+        },
+          createElement('span', { className: 'dsh-diagram-view-card-lang' }, '<' + lang + '>'),
+          createElement('span', { className: 'dsh-diagram-view-card-modes' },
+            createElement('button', {
+              type: 'button',
+              className: 'dsh-diagram-view-card-mode',
+              'data-active': sourceView === true ? 'false' : 'true',
+              onClick: () => { onToggleSource(false) },
+            }, t('card.preview')),
+            createElement('button', {
+              type: 'button',
+              className: 'dsh-diagram-view-card-mode',
+              'data-active': sourceView === true ? 'true' : 'false',
+              onClick: () => { onToggleSource(true) },
+            }, t('card.source')),
+          ),
+          createElement('span', { className: 'dsh-diagram-view-card-actions' },
+            copyNote == null ? null : createElement('span', { className: 'dsh-diagram-view-card-note' },
+              t(copyNote === 'copied' ? 'gallery.copied' : 'gallery.copyFailed')),
+            createElement('button', {
+              type: 'button',
+              className: 'dsh-diagram-view-card-action',
+              'aria-label': t('gallery.copySource'),
+              title: t('gallery.copySource'),
+              onClick: onCopySource,
+            }, '⧉'),
+            createElement('button', {
+              type: 'button',
+              className: 'dsh-diagram-view-card-action',
+              'aria-label': t('gallery.open'),
+              title: t('gallery.open'),
+              onClick: openGallery,
+            }, '⤢'),
+          ),
+        ),
+        createElement('div', { className: 'dsh-diagram-view-card-body' }, content),
       )
     }
 
@@ -972,6 +1041,8 @@ window.__ModuleLoader__.load({
     function MermaidFenceLayer({ code, streaming, children, sessionId, t = fallbackT, schemeSource, documentBody }) {
       const scheme = useScheme(schemeSource)
       const [state, setState] = useState(() => seedState(scheme, streaming, code))
+      const [sourceView, setSourceView] = useState(false)
+      const [copyNote, copySource] = useCopyNote()
       const diagramRef = useRef(null)
       const slot = useDiagramSlot()
       const renderedSvg = state.status === 'ok' ? state.svg : null
@@ -1028,9 +1099,14 @@ window.__ModuleLoader__.load({
       return createElement('div', { className: 'dsh-diagram-view' },
         createElement(DiagramCard, {
           t,
+          lang: 'mermaid',
           openGallery,
           galleryId: slot.id,
-          content: createElement('div', {
+          sourceView,
+          onToggleSource: setSourceView,
+          copyNote,
+          onCopySource: () => { copySource(code) },
+          content: sourceView === true ? children : createElement('div', {
             ref: diagramRef,
             className: 'dsh-diagram-view-diagram',
             role: 'img',
@@ -1046,12 +1122,14 @@ window.__ModuleLoader__.load({
      * One echarts fence: parse the settled option (tolerantly), render it with
      * the SVG renderer into a fixed-height container that follows resizes, and
      * re-init when the theme flips. The gallery receives a scalable snapshot.
-     * Tooltips stay interactive, so the card opens the gallery through the
-     * corner button only.
+     * Tooltips stay interactive, so the body never opens the gallery; the
+     * header carries that action.
      */
     function EchartsFenceLayer({ code, streaming, children, sessionId, t = fallbackT, schemeSource }) {
       const scheme = useScheme(schemeSource)
       const [state, setState] = useState({ status: 'pending' })
+      const [sourceView, setSourceView] = useState(false)
+      const [copyNote, copySource] = useCopyNote()
       const chartRef = useRef(null)
       const chartInstance = useRef(null)
       const slot = useDiagramSlot()
@@ -1126,10 +1204,14 @@ window.__ModuleLoader__.load({
       return createElement('div', { className: 'dsh-diagram-view' },
         createElement(DiagramCard, {
           t,
+          lang: 'echarts',
           openGallery,
           galleryId: slot.id,
-          persistentOpen: true,
-          content: createElement('div', { className: 'dsh-diagram-view-diagram' },
+          sourceView,
+          onToggleSource: setSourceView,
+          copyNote,
+          onCopySource: () => { copySource(code) },
+          content: sourceView === true ? children : createElement('div', { className: 'dsh-diagram-view-diagram' },
             createElement('div', { ref: chartRef, className: 'dsh-diagram-view-echarts', role: 'img', 'aria-label': t('echarts.label') }),
           ),
         }),
@@ -1143,6 +1225,8 @@ window.__ModuleLoader__.load({
      */
     function WavedromFenceLayer({ code, streaming, children, sessionId, t = fallbackT, documentBody }) {
       const [state, setState] = useState({ status: 'pending' })
+      const [sourceView, setSourceView] = useState(false)
+      const [copyNote, copySource] = useCopyNote()
       const slot = useDiagramSlot()
 
       useEffect(() => {
@@ -1174,9 +1258,14 @@ window.__ModuleLoader__.load({
       return createElement('div', { className: 'dsh-diagram-view' },
         createElement(DiagramCard, {
           t,
+          lang: 'wavedrom',
           openGallery,
           galleryId: slot.id,
-          content: createElement('div', {
+          sourceView,
+          onToggleSource: setSourceView,
+          copyNote,
+          onCopySource: () => { copySource(code) },
+          content: sourceView === true ? children : createElement('div', {
             className: 'dsh-diagram-view-diagram dsh-diagram-view-wave',
             role: 'img',
             'aria-label': t('wavedrom.label'),
@@ -1222,6 +1311,8 @@ window.__ModuleLoader__.load({
       const slot = useDiagramSlot()
       const wrapRef = useRef(null)
       const [snapshot, setSnapshot] = useState(null)
+      const [sourceView, setSourceView] = useState(false)
+      const [copyNote, copySource] = useCopyNote()
       const openGallery = () => {
         if (sessionId !== undefined) galleryActions.open(sessionId, slot.id)
       }
@@ -1270,9 +1361,14 @@ window.__ModuleLoader__.load({
       if (!usable) return children
       return createElement(DiagramCard, {
         t,
+        lang: 'math',
         openGallery,
         galleryId: slot.id,
-        content: createElement('div', {
+        sourceView,
+        onToggleSource: setSourceView,
+        copyNote,
+        onCopySource: () => { copySource(code) },
+        content: sourceView === true ? children : createElement('div', {
           ref: wrapRef,
           className: 'dsh-diagram-view-math',
           role: 'math',

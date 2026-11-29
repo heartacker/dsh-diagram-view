@@ -14,7 +14,7 @@
 | ` ```callout ` | 提示块：meta 写法 ` ```callout important `，或首行 `[!WARNING]` 标记 |
 | ` ```math ` | LaTeX 公式，委托平台 `FenceMathBlock`（KaTeX 管线）渲染，聊天与预览同源 |
 
-流式输出期间显示原始代码块，消息停止流式后再渲染，避免半张图闪烁。
+流式输出期间显示原始代码块，消息停止流式后再渲染，避免半张图闪烁。每张卡片带交互头：**语言徽标、预览/源码切换、复制源码、画廊按钮；双击头部打开画廊**（交互集学习自 AionUi 的 inline block header）。
 
 ### 示例
 
@@ -102,6 +102,7 @@ node gallery-test.mjs # 画廊交互流（点击打开、键盘翻页、缩略�
 
 ## 版本
 
+- **1.8.0** — 卡片交互头（学习 AionUi 的 inline block header）：语言徽标 `<mermaid>` + 预览/源码视图切换 + 复制源码 + 画廊按钮；双击头部打开画廊；取消旧的悬浮角标按钮。
 - **1.7.0** — 数学块进画廊：KaTeX 公式以 foreignObject 快照（实测尺寸 + 计算样式颜色/字号）注册为画廊条目；画廊标题栏学习 AionUi —— 左侧胶囊显示「类型标签 + 图表标题」，条目携带类型；下载 math SVG 时自动内嵌页面 KaTeX 样式。
 - **1.6.0** — 新增 `math` 围栏：委托平台 `FenceMathBlock`，聊天与 `.md` 预览同源渲染 LaTeX。
 - **1.5.0** — 包更名 `dsh-mermaid-view` → `dsh-diagram-view`；根因修复：echarts 快照 SVG 携带的内联 `position:absolute` 样式会逃出缩略图按钮、铺满画廊覆盖一切（快照净化 + CSS 双保险）。
