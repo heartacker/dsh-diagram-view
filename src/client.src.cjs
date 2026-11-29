@@ -32,7 +32,7 @@ const loadJson5 = () => require('./vendor.json5.cjs')
 const NS = 'diagram-view'
 
 /** Version reported by the diagnostics provider. */
-const PLUGIN_VERSION = '1.9.5'
+const PLUGIN_VERSION = '1.9.6'
 
 /** Slot-layer ids; fresh ids add layers beside Chat's math and diff layers. */
 const MERMAID_LAYER_ID = '@local/dsh-diagram-view/fence/mermaid'
@@ -1516,6 +1516,27 @@ window.__ModuleLoader__.load({
       )
     }
 
+    /**
+     * Rewrite GitHub-style alert blockquotes ("> [!NOTE] ...") into callout
+     * fences before the markdown renders, so the preview shows the same
+     * colored notes as github.com. Only blockquote runs whose first line is a
+     * bare [!TYPE] marker are converted; everything else passes untouched.
+     */
+    function githubAlertsToFences(source) {
+      if (typeof source !== 'string' || !source.includes('[!')) return source
+      return source.replace(/(^|\n)((?:[ \t]*>[ \t]?[^\n]*\n?)+)/g, (all, lead, block) => {
+        const lines = block.split('\n')
+        while (lines.length > 0 && lines[lines.length - 1] === '') lines.pop()
+        const first = (lines[0] ?? '').replace(/^[ \t]*>[ \t]?/, '').trim()
+        const marker = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*$/i.exec(first)
+        if (marker === null) return all
+        const type = marker[1].toLowerCase()
+        const rest = lines.slice(1).map(line => line.replace(/^[ \t]*>[ \t]?/, ''))
+        while (rest.length > 0 && rest[rest.length - 1].trim() === '') rest.pop()
+        return lead + '```callout ' + type + '\n' + rest.join('\n') + '\n```'
+      })
+    }
+
     /** The never-blank fallback: an error note plus the raw file text. */
     function documentFallback(text, note, t) {
       return createElement('div', { className: 'dsh-diagram-view-document', 'data-diagram-view-fallback': 'true' },
@@ -1600,6 +1621,7 @@ window.__ModuleLoader__.load({
       }, [primitives, labels, sessionId, t, schemeSource])
       const text = content !== null && typeof content === 'object' && content.kind === 'text' ? content.text : ''
       const split = useMemo(() => splitFrontmatter(text), [text])
+      const body = useMemo(() => githubAlertsToFences(split === undefined ? text : split.body), [split, text])
       if (primitives === null) {
         return documentFallback(text, t('document.unavailable') + (primitivesError === undefined ? '' : ' — ' + primitivesError), t)
       }
@@ -1611,7 +1633,7 @@ window.__ModuleLoader__.load({
           createElement('pre', { className: 'dsh-diagram-view-frontmatter-source' }, split.source)),
         createElement(primitives.MarkdownDelegateProvider, { renderCode },
           createElement(primitives.MarkdownText, {
-            text: split === undefined ? text : split.body,
+            text: body,
             streaming: content.eof !== true,
             labels,
             pathImages,
