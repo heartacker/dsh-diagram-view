@@ -32,7 +32,7 @@ const loadJson5 = () => require('./vendor.json5.cjs')
 const NS = 'diagram-view'
 
 /** Version reported by the diagnostics provider. */
-const PLUGIN_VERSION = '1.9.7'
+const PLUGIN_VERSION = '1.9.8'
 
 /** Slot-layer ids; fresh ids add layers beside Chat's math and diff layers. */
 const MERMAID_LAYER_ID = '@local/dsh-diagram-view/fence/mermaid'
@@ -1537,6 +1537,57 @@ window.__ModuleLoader__.load({
       })
     }
 
+    /**
+     * Rewrite $$ display-math blocks into math fences before the markdown
+     * renders, so block formulas get the same FenceMathBlock pipeline as
+     * ```math fences. A line-based fence state machine skips $$ inside code
+     * fences, single-dollar inline math is untouched, and an unterminated $$
+     * block (still streaming) is flushed back unchanged.
+     */
+    function displayMathToFences(source) {
+      if (typeof source !== 'string' || !source.includes('$$')) return source
+      const lines = source.split('\n')
+      const out = []
+      let inCodeFence = false
+      let math = null
+      for (const line of lines) {
+        if (math === null && /^[ \t]*(```|~~~)/.test(line)) {
+          inCodeFence = !inCodeFence
+          out.push(line)
+          continue
+        }
+        if (math === null) {
+          if (!inCodeFence) {
+            const trimmed = line.trim()
+            if (trimmed.startsWith('$$')) {
+              const rest = trimmed.slice(2)
+              if (rest.endsWith('$$') && rest.length >= 2) {
+                out.push('```math', rest.slice(0, -2).trim(), '```')
+                continue
+              }
+              math = { buffer: [], original: [line] }
+              if (rest.trim() !== '') math.buffer.push(rest.trim())
+              continue
+            }
+          }
+          out.push(line)
+          continue
+        }
+        math.original.push(line)
+        const trimmed = line.trim()
+        if (trimmed.endsWith('$$') && trimmed !== '') {
+          const last = trimmed.slice(0, -2).trim()
+          if (last !== '') math.buffer.push(last)
+          out.push('```math', math.buffer.join('\n'), '```')
+          math = null
+          continue
+        }
+        math.buffer.push(line)
+      }
+      if (math !== null) out.push(...math.original)
+      return out.join('\n')
+    }
+
     /** The never-blank fallback: an error note plus the raw file text. */
     function documentFallback(text, note, t) {
       return createElement('div', { className: 'dsh-diagram-view-document', 'data-diagram-view-fallback': 'true' },
@@ -1621,7 +1672,7 @@ window.__ModuleLoader__.load({
       }, [primitives, labels, sessionId, t, schemeSource])
       const text = content !== null && typeof content === 'object' && content.kind === 'text' ? content.text : ''
       const split = useMemo(() => splitFrontmatter(text), [text])
-      const body = useMemo(() => githubAlertsToFences(split === undefined ? text : split.body), [split, text])
+      const body = useMemo(() => displayMathToFences(githubAlertsToFences(split === undefined ? text : split.body)), [split, text])
       if (primitives === null) {
         return documentFallback(text, t('document.unavailable') + (primitivesError === undefined ? '' : ' — ' + primitivesError), t)
       }
