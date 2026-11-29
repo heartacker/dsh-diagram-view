@@ -24,15 +24,33 @@
 
 /** Lazy access to the inlined builds; esbuild keeps these calls lazy. */
 const loadMermaid = () => require('./vendor.mermaid.cjs')
+
 const loadEcharts = () => require('./vendor.echarts.cjs')
 const loadWavedrom = () => require('./vendor.wavedrom.cjs')
 const loadJson5 = () => require('./vendor.json5.cjs')
+const loadViz = () => require('@viz-js/viz')
+const loadMarkmapLib = () => require('markmap-lib')
+const loadMarkmapView = () => require('markmap-view')
+const loadAbc = () => require('abcjs')
+const loadSmiles = () => require('smiles-drawer')
+
+/** The one viz.js WASM Graphviz instance, booted on the first DOT fence. */
+let vizPromise = null
+function vizFor() {
+  if (vizPromise === null) {
+    vizPromise = loadViz().instance().catch(error => {
+      vizPromise = null
+      throw error
+    })
+  }
+  return vizPromise
+}
 
 /** Locale namespace owned by this plugin. */
 const NS = 'diagram-view'
 
 /** Version reported by the diagnostics provider. */
-const PLUGIN_VERSION = '1.11.1'
+const PLUGIN_VERSION = '1.12.0'
 
 /** Slot-layer ids; fresh ids add layers beside Chat's math and diff layers. */
 const MERMAID_LAYER_ID = '@local/dsh-diagram-view/fence/mermaid'
@@ -56,6 +74,12 @@ const PLANTUML_LAYER_ID = '@local/dsh-diagram-view/fence/plantuml'
 
 /** Slot-layer id of the deferred network image fence. */
 const IMAGE_LAYER_ID = '@local/dsh-diagram-view/fence/image'
+
+/** Slot-layer ids of the local text-diagram families. */
+const DOT_LAYER_ID = '@local/dsh-diagram-view/fence/dot'
+const MARKMAP_LAYER_ID = '@local/dsh-diagram-view/fence/markmap'
+const ABC_LAYER_ID = '@local/dsh-diagram-view/fence/abc'
+const SMILES_LAYER_ID = '@local/dsh-diagram-view/fence/smiles'
 
 /** Official rendering service; the fence only ever loads an <img> from it. */
 const PLANTUML_BASE = 'https://www.plantuml.com/plantuml/svg/'
@@ -206,11 +230,24 @@ const DICTIONARIES = {
     'gallery.kind.math': '公式',
     'gallery.kind.plantuml': 'UML',
     'gallery.kind.image': '网络图片',
+    'gallery.kind.dot': 'Graphviz',
+    'gallery.kind.markmap': '导图',
+    'gallery.kind.abc': '乐谱',
+    'gallery.kind.smiles': '分子',
     'plantuml.failed': 'PlantUML 渲染不可用：需要联网访问官方渲染服务。',
     'image.load': '点击加载网络图片',
     'image.failed': '图片加载失败',
     'image.retry': '重试',
     'image.invalid': '不是有效的图片地址（首行应为 http(s) 链接）。',
+    'dot.label': 'Graphviz 图',
+    'dot.renderFailed': 'Graphviz 图渲染失败',
+    'markmap.label': '思维导图',
+    'markmap.renderFailed': '思维导图渲染失败',
+    'abc.label': 'ABC 乐谱',
+    'abc.renderFailed': '乐谱渲染失败',
+    'smiles.label': '分子结构',
+    'smiles.renderFailed': '分子结构渲染失败',
+    'smiles.invalid': '不是有效的 SMILES 分子式',
     'gallery.kind.mermaid': 'Mermaid 图',
     'gallery.kind.echarts': 'ECharts 图',
     'gallery.kind.wavedrom': 'WaveDrom 时序',
@@ -261,11 +298,24 @@ const DICTIONARIES = {
     'gallery.kind.math': 'Math',
     'gallery.kind.plantuml': 'UML',
     'gallery.kind.image': 'Image',
+    'gallery.kind.dot': 'Graphviz',
+    'gallery.kind.markmap': 'Mind map',
+    'gallery.kind.abc': 'Notation',
+    'gallery.kind.smiles': 'Molecule',
     'plantuml.failed': 'PlantUML rendering unavailable: the official rendering service needs network access.',
     'image.load': 'Click to load the network image',
     'image.failed': 'The image failed to load',
     'image.retry': 'Retry',
     'image.invalid': 'Not a valid image address (the first line should be an http(s) URL).',
+    'dot.label': 'Graphviz graph',
+    'dot.renderFailed': 'Graphviz graph failed to render',
+    'markmap.label': 'Mind map',
+    'markmap.renderFailed': 'Mind map failed to render',
+    'abc.label': 'ABC notation',
+    'abc.renderFailed': 'Notation failed to render',
+    'smiles.label': 'Molecule',
+    'smiles.renderFailed': 'Molecule failed to render',
+    'smiles.invalid': 'Not a valid SMILES molecule',
     'gallery.kind.mermaid': 'Mermaid diagram',
     'gallery.kind.echarts': 'ECharts chart',
     'gallery.kind.wavedrom': 'WaveDrom timing',
@@ -834,6 +884,12 @@ const LAYER_CSS = `
 .dsh-diagram-view-image-note{font-size:12px;color:var(--dsw-alias-label-secondary)}
 .dsh-diagram-view-image-load{padding:6px 14px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font-size:12.5px;cursor:pointer}
 .dsh-diagram-view-image-load:hover{border-color:var(--dsw-alias-brand-primary)}
+.dsh-diagram-view-dot svg{max-width:100%;height:auto}
+.dsh-diagram-view-markmap{height:420px;overflow:hidden;border:1px solid var(--dsw-alias-border-l1);border-radius:8px}
+.dsh-diagram-view-abc{overflow-x:auto;padding:8px 0}
+.dsh-diagram-view-abc svg{max-width:100%;height:auto}
+.dsh-diagram-view-smiles{display:flex;justify-content:center}
+.dsh-diagram-view-smiles svg{max-width:100%;height:auto}
 .dsh-diagram-view-gallery-canvas img,.dsh-diagram-view-gallery-thumb img,.dsh-diagram-view-library-thumb img{max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain;display:block;position:static!important}
 .dsh-diagram-view-diagram svg{margin:0 auto;flex:0 0 auto;height:auto}
 .dsh-diagram-view-echarts{flex:1 1 auto;min-width:0;height:${ECHARTS_HEIGHT}px;cursor:default}
@@ -1123,6 +1179,11 @@ window.__ModuleLoader__.load({
       plantuml: PlantUmlFenceLayer,
       uml: PlantUmlFenceLayer,
       'dsh-image': ImageFenceLayer,
+      dot: GraphvizFenceLayer,
+      graphviz: GraphvizFenceLayer,
+      markmap: MarkmapFenceLayer,
+      abc: AbcFenceLayer,
+      smiles: SmilesFenceLayer,
     }
 
     /**
@@ -1295,6 +1356,315 @@ window.__ModuleLoader__.load({
             src: state.src,
             alt: t('diagram.label'),
             onError: () => { setState({ status: 'failed' }) },
+            onDoubleClick: diagramDoubleClick(openGallery),
+          }),
+        }),
+      )
+    }
+
+    /**
+     * One Graphviz DOT fence: viz.js boots a WASM Graphviz once, then every
+     * fence renders synchronously from it. DOT colors are the author's own,
+     * so no scheme following; the gallery gets the rendered SVG.
+     */
+    function GraphvizFenceLayer({ code, streaming, children, sessionId, t = fallbackT }) {
+      const [state, setState] = useState({ status: 'pending' })
+      const [sourceView, setSourceView] = useState(false)
+      const [copyNote, copySource] = useCopyNote()
+      const slot = useDiagramSlot()
+
+      useEffect(() => {
+        if (streaming === true) {
+          setState({ status: 'pending' })
+          return undefined
+        }
+        let cancelled = false
+        setState({ status: 'pending' })
+        void (async () => {
+          try {
+            const viz = await vizFor()
+            if (cancelled) return
+            const svg = viz.renderSVGElement(code)
+            setState({ status: 'ok', svg: svg.outerHTML })
+          } catch (error) {
+            if (!cancelled) setState({ status: 'error', message: describeError(error) })
+          }
+        })()
+        return () => { cancelled = true }
+      }, [code, streaming])
+
+      const renderedSvg = state.status === 'ok' ? state.svg : null
+      useGalleryItem(sessionId, slot.id, renderedSvg, code, titleFromCode(code, 'dot') ?? t('gallery.kind.dot'), 'dot')
+
+      const openGallery = () => {
+        if (state.status === 'ok' && sessionId !== undefined) galleryActions.open(sessionId, slot.id)
+      }
+
+      if (state.status === 'error') {
+        return createElement(ErrorCard, { t, text: t('dot.renderFailed'), message: state.message }, children)
+      }
+      if (streaming === true || state.status === 'pending') return children
+      return createElement('div', { className: 'dsh-diagram-view' },
+        createElement(DiagramCard, {
+          t,
+          lang: 'dot',
+          openGallery,
+          galleryId: slot.id,
+          sourceView,
+          onToggleSource: setSourceView,
+          copyNote,
+          onCopySource: () => { copySource(code) },
+          content: sourceView === true ? children : createElement('div', {
+            className: 'dsh-diagram-view-dot',
+            role: 'img',
+            'aria-label': t('dot.label'),
+            onDoubleClick: diagramDoubleClick(openGallery),
+            dangerouslySetInnerHTML: { __html: state.svg },
+          }),
+        }),
+      )
+    }
+
+    /**
+     * One markmap fence: the code is plain markdown, transformed into a tree
+     * and rendered as an interactive mind map (fold, pan, zoom) in a
+     * fixed-height container. The gallery receives a settled snapshot.
+     */
+    function MarkmapFenceLayer({ code, streaming, children, sessionId, t = fallbackT }) {
+      const [state, setState] = useState({ status: 'pending' })
+      const [sourceView, setSourceView] = useState(false)
+      const [copyNote, copySource] = useCopyNote()
+      const hostRef = useRef(null)
+      const slot = useDiagramSlot()
+
+      useEffect(() => {
+        if (streaming === true) {
+          setState({ status: 'pending' })
+          return undefined
+        }
+        const host = hostRef.current
+        if (host === null) return undefined
+        let cancelled = false
+        setState({ status: 'pending' })
+        void (async () => {
+          try {
+            const [lib, view] = await Promise.all([loadMarkmapLib(), loadMarkmapView()])
+            if (cancelled || hostRef.current !== host) return
+            host.replaceChildren()
+            const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+            svg.setAttribute('style', 'width:100%;height:100%')
+            host.appendChild(svg)
+            const { root } = new lib.Transformer().transform(code)
+            view.Markmap.create(svg, { autoFit: true }, root)
+            setState({ status: 'ok' })
+          } catch (error) {
+            if (!cancelled) setState({ status: 'error', message: describeError(error) })
+          }
+        })()
+        return () => { cancelled = true }
+      }, [code, streaming])
+
+      // Snapshot the d3-built svg once it settles, for the gallery.
+      const [snapshot, setSnapshot] = useState(null)
+      useEffect(() => {
+        if (state.status !== 'ok') return undefined
+        const timer = setTimeout(() => {
+          const svg = hostRef.current !== null ? hostRef.current.querySelector('svg') : null
+          if (svg !== null) setSnapshot(svg.outerHTML)
+        }, 350)
+        return () => { clearTimeout(timer) }
+      }, [state])
+
+      useGalleryItem(sessionId, slot.id, snapshot, code, titleFromCode(code, 'markmap') ?? t('gallery.kind.markmap'), 'markmap')
+
+      const openGallery = () => {
+        if (snapshot !== null && sessionId !== undefined) galleryActions.open(sessionId, slot.id)
+      }
+
+      if (state.status === 'error') {
+        return createElement(ErrorCard, { t, text: t('markmap.renderFailed'), message: state.message }, children)
+      }
+      if (streaming === true) return children
+      return createElement('div', { className: 'dsh-diagram-view' },
+        createElement(DiagramCard, {
+          t,
+          lang: 'markmap',
+          openGallery,
+          galleryId: slot.id,
+          sourceView,
+          onToggleSource: setSourceView,
+          copyNote,
+          onCopySource: () => { copySource(code) },
+          content: sourceView === true ? children : createElement('div', {
+            ref: hostRef,
+            className: 'dsh-diagram-view-markmap',
+            role: 'img',
+            'aria-label': t('markmap.label'),
+            onDoubleClick: diagramDoubleClick(openGallery),
+          }),
+        }),
+      )
+    }
+
+    /**
+     * One ABC notation fence: abcjs renders staff notation synchronously;
+     * the gallery snapshot is the rendered SVG.
+     */
+    function AbcFenceLayer({ code, streaming, children, sessionId, t = fallbackT }) {
+      const [state, setState] = useState({ status: 'pending' })
+      const [sourceView, setSourceView] = useState(false)
+      const [copyNote, copySource] = useCopyNote()
+      const hostRef = useRef(null)
+      const slot = useDiagramSlot()
+
+      useEffect(() => {
+        if (streaming === true) {
+          setState({ status: 'pending' })
+          return undefined
+        }
+        const host = hostRef.current
+        if (host === null) return undefined
+        let cancelled = false
+        setState({ status: 'pending' })
+        void (async () => {
+          try {
+            const abc = loadAbc()
+            if (cancelled || hostRef.current !== host) return
+            host.replaceChildren()
+            const target = document.createElement('div')
+            host.appendChild(target)
+            abc.renderAbc(target, code, { responsive: 'resize', add_classes: true })
+            setState({ status: 'ok' })
+          } catch (error) {
+            if (!cancelled) setState({ status: 'error', message: describeError(error) })
+          }
+        })()
+        return () => { cancelled = true }
+      }, [code, streaming])
+
+      const [snapshot, setSnapshot] = useState(null)
+      useEffect(() => {
+        if (state.status !== 'ok') return undefined
+        const timer = setTimeout(() => {
+          const svg = hostRef.current !== null ? hostRef.current.querySelector('svg') : null
+          if (svg !== null) setSnapshot(svg.outerHTML)
+        }, 120)
+        return () => { clearTimeout(timer) }
+      }, [state])
+
+      useGalleryItem(sessionId, slot.id, snapshot, code, titleFromCode(code, 'abc') ?? t('gallery.kind.abc'), 'abc')
+
+      const openGallery = () => {
+        if (snapshot !== null && sessionId !== undefined) galleryActions.open(sessionId, slot.id)
+      }
+
+      if (state.status === 'error') {
+        return createElement(ErrorCard, { t, text: t('abc.renderFailed'), message: state.message }, children)
+      }
+      if (streaming === true) return children
+      return createElement('div', { className: 'dsh-diagram-view' },
+        createElement(DiagramCard, {
+          t,
+          lang: 'abc',
+          openGallery,
+          galleryId: slot.id,
+          sourceView,
+          onToggleSource: setSourceView,
+          copyNote,
+          onCopySource: () => { copySource(code) },
+          content: sourceView === true ? children : createElement('div', {
+            ref: hostRef,
+            className: 'dsh-diagram-view-abc',
+            'aria-label': t('abc.label'),
+            onDoubleClick: diagramDoubleClick(openGallery),
+          }),
+        }),
+      )
+    }
+
+    /**
+     * One SMILES fence: smiles-drawer parses the molecule and draws it as
+     * SVG, themed light or dark to follow the scheme.
+     */
+    function SmilesFenceLayer({ code, streaming, children, sessionId, t = fallbackT, schemeSource }) {
+      const scheme = useScheme(schemeSource)
+      const [state, setState] = useState({ status: 'pending' })
+      const [sourceView, setSourceView] = useState(false)
+      const [copyNote, copySource] = useCopyNote()
+      const hostRef = useRef(null)
+      const slot = useDiagramSlot()
+
+      useEffect(() => {
+        if (streaming === true) {
+          setState({ status: 'pending' })
+          return undefined
+        }
+        const host = hostRef.current
+        if (host === null) return undefined
+        let cancelled = false
+        setState({ status: 'pending' })
+        void (async () => {
+          try {
+            const SmilesDrawer = loadSmiles()
+            if (cancelled || hostRef.current !== host) return
+            host.replaceChildren()
+            const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+            svg.setAttribute('style', 'width:100%;height:auto')
+            host.appendChild(svg)
+            const drawer = new SmilesDrawer.SvgDrawer({ width: 640, height: 480 })
+            SmilesDrawer.parse(code.trim().split('\n')[0], tree => {
+              if (cancelled) return
+              try {
+                drawer.draw(tree, svg, scheme === 'dark' ? 'dark' : 'light')
+                setState({ status: 'ok' })
+              } catch (error) {
+                if (!cancelled) setState({ status: 'error', message: describeError(error) })
+              }
+            }, () => {
+              if (!cancelled) setState({ status: 'error', message: t('smiles.invalid') })
+            })
+          } catch (error) {
+            if (!cancelled) setState({ status: 'error', message: describeError(error) })
+          }
+        })()
+        return () => { cancelled = true }
+      }, [code, streaming, scheme])
+
+      const [snapshot, setSnapshot] = useState(null)
+      useEffect(() => {
+        if (state.status !== 'ok') return undefined
+        const timer = setTimeout(() => {
+          const svg = hostRef.current !== null ? hostRef.current.querySelector('svg') : null
+          if (svg !== null) setSnapshot(svg.outerHTML)
+        }, 120)
+        return () => { clearTimeout(timer) }
+      }, [state])
+
+      useGalleryItem(sessionId, slot.id, snapshot, code, code.trim().split('\n')[0], 'smiles')
+
+      const openGallery = () => {
+        if (snapshot !== null && sessionId !== undefined) galleryActions.open(sessionId, slot.id)
+      }
+
+      if (state.status === 'error') {
+        return createElement(ErrorCard, { t, text: t('smiles.renderFailed'), message: state.message }, children)
+      }
+      if (streaming === true) return children
+      return createElement('div', { className: 'dsh-diagram-view' },
+        createElement(DiagramCard, {
+          t,
+          lang: 'smiles',
+          openGallery,
+          galleryId: slot.id,
+          sourceView,
+          onToggleSource: setSourceView,
+          copyNote,
+          onCopySource: () => { copySource(code) },
+          content: sourceView === true ? children : createElement('div', {
+            ref: hostRef,
+            className: 'dsh-diagram-view-smiles',
+            role: 'img',
+            'aria-label': t('smiles.label'),
             onDoubleClick: diagramDoubleClick(openGallery),
           }),
         }),
@@ -2418,6 +2788,22 @@ window.__ModuleLoader__.load({
           id: IMAGE_LAYER_ID,
           locale: NS,
         }, ImageFenceLayer))
+        // Local text-rendered diagram families: Graphviz DOT (WASM),
+        // markmap mind maps, ABC notation, SMILES molecules.
+        for (const [key, layer, id] of [
+          ['dot', GraphvizFenceLayer, DOT_LAYER_ID],
+          ['graphviz', GraphvizFenceLayer, DOT_LAYER_ID],
+          ['markmap', MarkmapFenceLayer, MARKMAP_LAYER_ID],
+          ['abc', AbcFenceLayer, ABC_LAYER_ID],
+          ['smiles', SmilesFenceLayer, SMILES_LAYER_ID],
+        ]) {
+          ctx.slots.inject('conversation.chat.markdown.fence', () => ctx.slots.register({
+            name: 'conversation.chat.markdown.fence',
+            key,
+            id,
+            locale: NS,
+          }, layer))
+        }
         // The diagram library: an icon in the sidebar panel list (beside
         // Conversation / Schedules / Plugins) whose central panel browses
         // every registered diagram across sessions.

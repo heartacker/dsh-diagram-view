@@ -12,6 +12,10 @@
 | ` ```echarts `（或 `echart` / `chart`） | JSON5 宽容解析（支持注释、尾逗号），**绝不执行代码**；跟随明暗主题 |
 | ` ```wavedrom ` | 时序波，固定浅色面板（官方暗色皮肤对比度不足） |
 | ` ```plantuml ` / ` ```uml ` | **PlantUML UML 图**：源码经 `deflate-raw` 压缩 + PlantUML 字符表编码，由官方渲染服务出图；**默认显示源码**（联网渲染是可选项，点「预览」才请求）；离线/失败回退源码块；进卡片、进画廊 |
+| ` ```dot `（或 `graphviz`） | **Graphviz DOT**：viz.js WASM 本地渲染（首次使用约 1.5MB 懒加载）；自动布局最强，画依赖图/状态机 |
+| ` ```markmap ` | **思维导图**：围栏里直接写 markdown 大纲 → 交互式导图（节点折叠、平移、缩放），固定高度容器 |
+| ` ```abc ` | **ABC 乐谱**：abcjs 本地渲染五线谱 |
+| ` ```smiles ` | **SMILES 分子式**：smiles-drawer 画 2D 分子结构，跟随明暗主题 |
 | ` ![alt](https://…) ` 网络图片 | `.md` 预览中的**远程图片默认不加载**：转写为占位卡（🖼 + 说明 + 「点击加载网络图片」按钮），点击才发起请求；失败可重试；代码围栏内的图片语法与相对路径图片不受影响 |
 | ` $$ … $$ ` 块级公式 | **双美元数学块**在 `.md` 预览中与 ` ```math ` 同款渲染（渲染前自动转写；代码围栏内的 `$$` 不受影响，未闭合块原样保留） |
 | `> [!NOTE]` 引用块 | **GitHub 风格 alert**（`[!NOTE/TIP/IMPORTANT/WARNING/CAUTION]` 开头的引用块）：`.md` 预览走渲染前转写；**聊天**里由常驻 DOM 适配器就地美化（MutationObserver 只改属性/类名/标记文本，不动节点结构，流式重渲染自动重处理） |
@@ -73,6 +77,37 @@ e^{i\pi} + 1 = 0 \qquad \sum_{n=1}^{\infty} \frac{1}{n^2} = \frac{\pi^2}{6}
 $$
 
 行内写法：质能方程 $E = mc^2$；积分 $\int_0^1 x^2\,dx = \tfrac{1}{3}$；括号形式 \( \sqrt{a^2+b^2} \)。（行内与 `$$` 是否渲染取决于宿主的 Markdown 管线；`math` 围栏由本插件保证。）
+
+### Graphviz / markmap / ABC / SMILES 示例（1.12.0 起，全部本地渲染）
+
+```dot
+digraph {
+  rankdir=LR
+  提问 -> 方案 -> 实现 -> 验证
+  实现 -> 修正 [label="测试反馈"]
+}
+```
+
+```markmap
+# dsh-diagram-view
+## 围栏渲染
+### mermaid / echarts
+### dot / markmap / abc / smiles
+## 会话画廊
+## 图库面板
+```
+
+```abc
+X:1
+T:小星星
+K:G
+L:1/4
+DDGG|AAG2|DDGG|AAG2|
+```
+
+```smiles
+CC(=O)Oc1ccccc1C(=O)O
+```
 
 ### PlantUML 示例（1.10.0 起；1.11.0 起默认源码，点「预览」联网渲染）
 
@@ -167,6 +202,7 @@ node gallery-test.mjs # 画廊交互流（点击打开、键盘翻页、缩略�
 
 ## 版本
 
+- **1.12.0** — 新增四种**本地渲染**的文本图格式：`​```dot`（Graphviz WASM）、`​```markmap`（markdown 大纲 → 交互式思维导图）、`​```abc`（五线谱）、`​```smiles`（分子结构，跟随明暗主题）；全部接入卡片/画廊/图库管线，viz/markmap/abc 在 jsdom 测试中均产出真实 SVG。
 - **1.11.1** — 修复入口位置：图库除了侧栏图标 + 主面板，现在也注册进**会话视图条**（「对话 | 轨迹」右侧第三个 tab，`conversation.view` 槽）—— 之前只挂在侧栏面板列表，不在那条上。
 - **1.11.0** — **联网内容默认不自动加载**：PlantUML 默认源码视图（点「预览」才请求渲染服务）；`.md` 预览中的远程图片转写为「点击加载」占位卡（`dsh-image` 围栏，代码块内/相对路径不受影响）；plantuml 画廊缩略图 `loading="lazy"`。
 - **1.10.1** — 聊天里的 **GitHub 风格 alert 引用块**（`> [!NOTE]` 等）也能渲染了：宿主不开放聊天 markdown 文本层，插件改走 DOM 适配器 —— 常驻 overlay + MutationObserver 就地重排版引用块，不与 React reconciliation 冲突。
