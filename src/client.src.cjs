@@ -32,7 +32,7 @@ const loadJson5 = () => require('./vendor.json5.cjs')
 const NS = 'diagram-view'
 
 /** Version reported by the diagnostics provider. */
-const PLUGIN_VERSION = '1.8.2'
+const PLUGIN_VERSION = '1.8.3'
 
 /** Slot-layer ids; fresh ids add layers beside Chat's math and diff layers. */
 const MERMAID_LAYER_ID = '@local/dsh-diagram-view/fence/mermaid'
@@ -1520,6 +1520,7 @@ window.__ModuleLoader__.load({
       const [panning, setPanning] = useState(false)
       const [copyNote, setCopyNote] = useState(null)
       const dragRef = useRef(null)
+      const rightDragRef = useRef(false)
       const single = items.length <= 1
       const effectiveScale = view.base * view.zoom
 
@@ -1608,22 +1609,44 @@ window.__ModuleLoader__.load({
           || naturalRef.current.height * effectiveScale > stage.clientHeight + 4
       }
       const onStagePointerDown = event => {
-        if (event.button !== 0 || !contentOverflows()) return
+        // Both buttons pan; a plain right-click without movement keeps the
+        // native context menu.
+        if ((event.button !== 0 && event.button !== 2) || !contentOverflows()) return
         event.preventDefault()
         try { event.currentTarget.setPointerCapture(event.pointerId) } catch { /* ignore */ }
         setPanning(true)
-        dragRef.current = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, originX: view.x, originY: view.y }
+        dragRef.current = {
+          pointerId: event.pointerId,
+          startX: event.clientX,
+          startY: event.clientY,
+          originX: view.x,
+          originY: view.y,
+          right: event.button === 2,
+          moved: false,
+        }
       }
       const onStagePointerMove = event => {
         const drag = dragRef.current
         if (drag === null || drag.pointerId !== event.pointerId) return
+        if (drag.moved !== true
+          && Math.abs(event.clientX - drag.startX) + Math.abs(event.clientY - drag.startY) > 4) {
+          drag.moved = true
+        }
         setView(prev => ({ ...prev, x: drag.originX + event.clientX - drag.startX, y: drag.originY + event.clientY - drag.startY }))
       }
       const endPan = event => {
         const drag = dragRef.current
         if (drag === null || (event !== undefined && drag.pointerId !== event.pointerId)) return
+        // Windows fires contextmenu after the right button lifts; remember a
+        // genuine right-drag so the stage can swallow that menu.
+        if (drag.right === true && drag.moved === true) rightDragRef.current = true
         dragRef.current = null
         setPanning(false)
+      }
+      const onStageContextMenu = event => {
+        if (rightDragRef.current !== true) return
+        rightDragRef.current = false
+        event.preventDefault()
       }
       const onRootKeyDown = event => {
         if (event.key === 'Escape') { event.stopPropagation(); galleryActions.close() }
@@ -1715,6 +1738,7 @@ window.__ModuleLoader__.load({
           onPointerCancel: endPan,
           onClick: onStageClick,
           onDoubleClick: onStageDoubleClick,
+          onContextMenu: onStageContextMenu,
         },
           createElement('div', {
             ref: canvasRef,
