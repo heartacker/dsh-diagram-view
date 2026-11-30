@@ -1,3 +1,7 @@
-# Build artifact: regenerate with ../mermaid-build/build.mjs
-client.js
-
+# Local build environment (devDependencies land here; the shipped client.js
+# is committed so git installs work without a build step)
+node_modules/
+debug-out.txt
+render-out.txt
+smoke-out.txt
+gallery-out.txt

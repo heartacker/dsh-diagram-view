@@ -1,5 +1,5 @@
 /**
- * Client half of @local/dsh-diagram-view.
+ * Client half of @heartacker/dsh-diagram-view.
  *
  * Three contributions:
  *
@@ -53,33 +53,33 @@ const NS = 'diagram-view'
 const PLUGIN_VERSION = '1.14.0'
 
 /** Slot-layer ids; fresh ids add layers beside Chat's math and diff layers. */
-const MERMAID_LAYER_ID = '@local/dsh-diagram-view/fence/mermaid'
-const ECHARTS_LAYER_ID = '@local/dsh-diagram-view/fence/echarts'
-const WAVEDROM_LAYER_ID = '@local/dsh-diagram-view/fence/wavedrom'
+const MERMAID_LAYER_ID = '@heartacker/dsh-diagram-view/fence/mermaid'
+const ECHARTS_LAYER_ID = '@heartacker/dsh-diagram-view/fence/echarts'
+const WAVEDROM_LAYER_ID = '@heartacker/dsh-diagram-view/fence/wavedrom'
 
 /** Slot id of the gallery overlay entry in the frame-wide floating layer. */
 const OVERLAY_ID = 'diagram-view.gallery'
 
 /** Slot-layer id of the callout fence. */
-const CALLOUT_LAYER_ID = '@local/dsh-diagram-view/fence/callout'
+const CALLOUT_LAYER_ID = '@heartacker/dsh-diagram-view/fence/callout'
 
 /** Slot-layer id of the math fence. */
-const MATH_LAYER_ID = '@local/dsh-diagram-view/fence/math'
+const MATH_LAYER_ID = '@heartacker/dsh-diagram-view/fence/math'
 
 /** Sidebar panel id shared by the panel-list icon and the main panel key. */
 const PANEL_ID = 'diagrams'
 
 /** Slot-layer id of the PlantUML fence. */
-const PLANTUML_LAYER_ID = '@local/dsh-diagram-view/fence/plantuml'
+const PLANTUML_LAYER_ID = '@heartacker/dsh-diagram-view/fence/plantuml'
 
 /** Slot-layer id of the deferred network image fence. */
-const IMAGE_LAYER_ID = '@local/dsh-diagram-view/fence/image'
+const IMAGE_LAYER_ID = '@heartacker/dsh-diagram-view/fence/image'
 
 /** Slot-layer ids of the local text-diagram families. */
-const DOT_LAYER_ID = '@local/dsh-diagram-view/fence/dot'
-const MARKMAP_LAYER_ID = '@local/dsh-diagram-view/fence/markmap'
-const ABC_LAYER_ID = '@local/dsh-diagram-view/fence/abc'
-const SMILES_LAYER_ID = '@local/dsh-diagram-view/fence/smiles'
+const DOT_LAYER_ID = '@heartacker/dsh-diagram-view/fence/dot'
+const MARKMAP_LAYER_ID = '@heartacker/dsh-diagram-view/fence/markmap'
+const ABC_LAYER_ID = '@heartacker/dsh-diagram-view/fence/abc'
+const SMILES_LAYER_ID = '@heartacker/dsh-diagram-view/fence/smiles'
 
 /** Official rendering service; the fence only ever loads an <img> from it. */
 const PLANTUML_BASE = 'https://www.plantuml.com/plantuml/svg/'
@@ -105,7 +105,7 @@ function plantumlEncode64(bytes) {
 }
 
 /** Document-preview implementation id shared by metadata and the keyed body. */
-const DOCUMENT_MARKDOWN_ID = '@local/dsh-diagram-view/document/markdown'
+const DOCUMENT_MARKDOWN_ID = '@heartacker/dsh-diagram-view/document/markdown'
 
 /**
  * Split a leading YAML frontmatter block from Markdown text, reimplemented
@@ -1021,7 +1021,7 @@ function seedState(scheme, streaming, code) {
 }
 
 window.__ModuleLoader__.load({
-  id: '@local/dsh-diagram-view',
+  id: '@heartacker/dsh-diagram-view',
   factory(loaderRequire) {
     const React = loaderRequire('react')
     const { createElement, useCallback, useEffect, useMemo, useRef, useState } = React

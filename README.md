@@ -1,4 +1,4 @@
-# @local/dsh-diagram-view
+# @heartacker/dsh-diagram-view
 
 为 DeepSeek Harness 的聊天消息与工作区 `.md` 预览渲染**图表围栏**与**提示块**，并提供会话级**图库（gallery）**。原名 `dsh-mermaid-view`，因早已不止 mermaid 而更名。
 
@@ -198,9 +198,44 @@ DiagramPlugin o-- Gallery
 
 注册只读 provider `diagram-view-diagnostics`，`state` 方法返回：插件世代、React/基础组件探测、图库条目与 48 条事件环日志、画廊打开时的 DOM 排序/印章/快照探针。
 
-## 构建 / 测试
+## 安装
 
-未实现的想法与已知限制见 [TODO.md](TODO.md)。
+需要较新的 DSH（含 `conversation.view` / `conversation.chat.message.images` 等槽位；0.2.x 系列）。
+
+**方式一：GitHub 直装**（让 agent 执行，或用 plugin_manager）：
+
+```
+install_bundle  github:heartacker/dsh-diagram-view
+```
+
+`client.js` 构建产物随仓库分发，git 安装无需本地构建。
+
+**方式二：本地路径**（clone 后）：
+
+```
+git clone https://github.com/heartacker/dsh-diagram-view.git
+install_bundle  <clone 的路径>
+```
+
+**方式三：npm**（发布后）：
+
+```
+install_bundle  @heartacker/dsh-diagram-view
+```
+
+## 从源码构建 / 测试
+
+```bash
+pnpm install        # devDependencies: esbuild + 全部渲染库 + jsdom 测试环境
+pnpm run build      # 产出 client.js（IIFE，vendor 全内联，懒加载）
+pnpm test           # 注册级 smoke + jsdom 渲染级 + 画廊交互级三套测试
+```
+
+源码在 `src/client.src.cjs`，构建脚本 `build/build.mjs`，测试 `build/tests/`。
+
+## 未实现的想法
+
+见 [TODO.md](TODO.md)。
 
 构建环境在相邻目录 `../mermaid-build`（esbuild iife + 内联 vendor）：
 
