@@ -7,22 +7,22 @@
 ```mermaid
 flowchart TD
     subgraph sources ["输入源"]
-        chat ["💬 聊天消息"]
-        md ["📄 .md 预览"]
+        chat["💬 聊天消息"]
+        md["📄 .md 预览"]
     end
 
     subgraph syntax ["围栏与语法适配"]
-        local ["本地渲染 · 9 种围栏<br/>mermaid · echarts · wavedrom · dot<br/>markmap · abc · smiles · math · callout"]
-        remote ["联网可选（默认源码 / 占位）<br/>plantuml · 网络图片"]
-        alert ["GitHub alert 引用块<br/>NOTE / TIP / WARNING …"]
-        dmath ["块级数学 $$ 公式"]
+        local["本地渲染 · 9 种围栏<br/>mermaid · echarts · wavedrom · dot<br/>markmap · abc · smiles · math · callout"]
+        remote["联网可选（默认源码 / 占位）<br/>plantuml · 网络图片"]
+        alert["GitHub alert 引用块<br/>NOTE / TIP / WARNING …"]
+        dmath["块级数学 $$ 公式"]
     end
 
-    card ["🗂 交互卡片<br/>预览 / 源码切换 · 复制 · 热编辑 · 主题跟随"]
+    card["🗂 交互卡片<br/>预览 / 源码切换 · 复制 · 热编辑 · 主题跟随"]
 
     subgraph surfaces ["浏览与复用"]
-        gallery ["🖼 全屏画廊<br/>键盘 · 鼠标侧键 · 触屏手势 · 沉浸模式<br/>批量导出 · HTML 相册"]
-        library ["📚 图库面板<br/>跨会话聚合 · 搜索 · 类型筛选<br/>会话视图条 + 侧栏双入口"]
+        gallery["🖼 全屏画廊<br/>键盘 · 鼠标侧键 · 触屏手势 · 沉浸模式<br/>批量导出 · HTML 相册"]
+        library["📚 图库面板<br/>跨会话聚合 · 搜索 · 类型筛选<br/>会话视图条 + 侧栏双入口"]
     end
 
     chat --> card
