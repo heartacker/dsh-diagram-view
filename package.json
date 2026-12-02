@@ -7,7 +7,7 @@
   "author": "heartacker <heartacker@outlook.com>",
   "repository": {
     "type": "git",
-    "url": "git+ssh://git@github.com/heartacker/dsh-diagram-view.git"
+    "url": "git+https://github.com/heartacker/dsh-diagram-view.git"
   },
   "homepage": "https://github.com/heartacker/dsh-diagram-view#readme",
   "bugs": "https://github.com/heartacker/dsh-diagram-view/issues",
@@ -60,6 +60,7 @@
   ],
   "scripts": {
     "build": "node build/build.mjs",
+    "check": "node --check index.js && node --check src/client.src.cjs",
     "test": "node build/parse-check.mjs && node build/tests/smoke.mjs && node build/tests/render-test.mjs && node build/tests/gallery-test.mjs"
   },
   "dsh": {
