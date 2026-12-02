@@ -12779,7 +12779,7 @@ X:`),o=s.length;return o===0&&(o=1),o};var t=sH.TuneBook=function(a){var s=lCa(a
 .dsh-diagram-view-frontmatter:empty{display:none}
 .dsh-diagram-view-frontmatter-source{margin:0;font-family:var(--ds-font-family-code);white-space:inherit}
 .dsh-diagram-view-raw{margin:0;padding:4px 0;white-space:pre-wrap;word-break:break-word;font-size:13px;line-height:1.6;color:var(--dsw-alias-label-primary)}
-.dsh-diagram-view-gallery{position:fixed;inset:0;z-index:calc(var(--dsh-dockkit-float-layer, 60) + 40);display:flex;flex-direction:column;pointer-events:auto;background:var(--dsw-alias-bg-overlay);color:var(--dsw-alias-label-primary);font-size:13px;padding-top:var(--dsh-windows-titlebar-height,0px)}
+.dsh-diagram-view-gallery{position:fixed;top:var(--dsh-windows-titlebar-height,0px);right:0;bottom:0;left:0;z-index:calc(var(--dsh-dockkit-float-layer, 60) + 40);display:flex;flex-direction:column;pointer-events:auto;background:var(--dsw-alias-bg-overlay);color:var(--dsw-alias-label-primary);font-size:13px}
 .dsh-diagram-view-gallery-top{display:flex;align-items:center;gap:10px;padding:10px 14px;transition:opacity .18s ease,transform .18s ease}
 .dsh-diagram-view-gallery[data-immersive="true"] .dsh-diagram-view-gallery-top{opacity:0;transform:translateY(-10px);pointer-events:none}
 .dsh-diagram-view-gallery-footer{transition:opacity .18s ease,transform .18s ease}
