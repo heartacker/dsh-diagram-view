@@ -2,6 +2,16 @@
 
 本文件记录 @heartacker/dsh-diagram-view 的全部版本。格式参照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [SemVer](https://semver.org/lang/zh-CN/)。
 
+## [1.15.3] — 2026-12-02
+
+### 修复
+
+- **Alt+C 后画廊「失灵」**：Windows Chromium 在裸 Alt 抬起时把焦点抢到应用菜单栏（keydown 的 preventDefault 拦不住），复制其实成功了但后续按键全被菜单吃掉。现在画廊吞掉 Alt 的 keyup；同时全部字母快捷键改按**物理键位 `event.code`** 匹配，中文输入法与 AltGr 布局不再漏键。
+
+### 变更
+
+- README 与 npm 描述重写为**画廊优先**：新增「杀手级功能：全屏画廊」一节（万物入册 / 三套手势 / 沉浸模式 / 复制即所得 / 导出任选 / 批量带走 / 主题跟随 / 热升级安全）。
+
 ## [1.15.2] — 2026-12-02
 
 ### 修复

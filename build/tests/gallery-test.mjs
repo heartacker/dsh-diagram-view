@@ -167,7 +167,7 @@ console.log('after opening card B  -> stage:', stageMarker(), '| title:', titleT
   const root = overlayHost.querySelector('.dsh-diagram-view-gallery')
   if (root === null) throw new Error('overlay closed before keyboard test')
   const fire = (key, mods) => root.dispatchEvent(new window.KeyboardEvent('keydown', {
-    key, bubbles: true, cancelable: true, ...(mods ?? {}),
+    key, bubbles: true, cancelable: true, code: 'Key' + key.toUpperCase(), ...(mods ?? {}),
   }))
   const transform = () => {
     const canvas = overlayHost.querySelector('.dsh-diagram-view-gallery-canvas')

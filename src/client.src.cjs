@@ -50,7 +50,7 @@ function vizFor() {
 const NS = 'diagram-view'
 
 /** Version reported by the diagnostics provider. */
-const PLUGIN_VERSION = '1.15.2'
+const PLUGIN_VERSION = '1.15.3'
 
 /** Slot-layer ids; fresh ids add layers beside Chat's math and diff layers. */
 const MERMAID_LAYER_ID = '@heartacker/dsh-diagram-view/fence/mermaid'
@@ -3259,21 +3259,32 @@ window.__ModuleLoader__.load({
         if (event.button === 3) { event.preventDefault(); goTo(activeIndex - 1) }
         else if (event.button === 4) { event.preventDefault(); goTo(activeIndex + 1) }
       }
+      // Windows Chromium moves keyboard focus to the app menu bar when a
+      // bare Alt lifts — a keydown preventDefault cannot stop it. Swallowing
+      // the Alt keyup keeps the gallery holding the keyboard after Alt+C.
+      const onRootKeyUp = event => {
+        if (event.key === 'Alt') event.preventDefault()
+      }
       const onRootKeyDown = event => {
-        // Clipboard and export shortcuts come first: Ctrl+C copies the
-        // picture, Alt+C the source, Ctrl+D pops the export menu.
-        if (event.ctrlKey === true && (event.key === 'c' || event.key === 'C')) {
+        if (event.defaultPrevented === true) return
+        // Clipboard and export shortcuts come first, matched on physical
+        // key codes so IMEs and AltGr layouts cannot mangle them: Ctrl+C
+        // copies the picture, Alt+C the source, Ctrl+D pops the export menu.
+        if (event.ctrlKey === true && event.code === 'KeyC') {
           event.preventDefault()
+          event.stopPropagation()
           copyImageActive()
           return
         }
-        if (event.altKey === true && (event.key === 'c' || event.key === 'C')) {
+        if (event.altKey === true && event.code === 'KeyC') {
           event.preventDefault()
+          event.stopPropagation()
           copySource()
           return
         }
-        if (event.ctrlKey === true && (event.key === 'd' || event.key === 'D')) {
+        if (event.ctrlKey === true && event.code === 'KeyD') {
           event.preventDefault()
+          event.stopPropagation()
           setExportMenuOpen(prev => !prev)
           return
         }
@@ -3281,13 +3292,14 @@ window.__ModuleLoader__.load({
         else if (event.key === 'ArrowLeft') goTo(activeIndex - 1)
         else if (event.key === 'ArrowRight') goTo(activeIndex + 1)
         else if (event.key === 'ArrowUp') { event.preventDefault(); zoomBy(GALLERY_ZOOM_STEP) }
-        else if (event.key === 'ArrowDown') { event.preventDefault(); zoomBy(-GALLERY_ZOOM_STEP) }
-        // WASD pans the viewport: W looks up (picture slides down), D looks
-        // right (picture slides left) — the same direction a drag would go.
-        else if (event.key === 'w' || event.key === 'W') panBy(0, GALLERY_PAN_STEP)
-        else if (event.key === 's' || event.key === 'S') panBy(0, -GALLERY_PAN_STEP)
-        else if (event.key === 'a' || event.key === 'A') panBy(GALLERY_PAN_STEP, 0)
-        else if (event.key === 'd' || event.key === 'D') panBy(-GALLERY_PAN_STEP, 0)
+        else if (event.key === 'ArrowDown') { event.preventDefault(); zoomBy(-GALLERY_PAN_STEP) }
+        // WASD pans the viewport on physical key codes, IME-proof: W looks
+        // up (picture slides down), D looks right (picture slides left) —
+        // the same direction a drag would go.
+        else if (event.code === 'KeyW') panBy(0, GALLERY_PAN_STEP)
+        else if (event.code === 'KeyS') panBy(0, -GALLERY_PAN_STEP)
+        else if (event.code === 'KeyA') panBy(GALLERY_PAN_STEP, 0)
+        else if (event.code === 'KeyD') panBy(-GALLERY_PAN_STEP, 0)
         else if (event.key === ' ') {
           // Space toggles immersive, mirroring a stage click; preventDefault
           // keeps any focused button from double-firing.
@@ -3387,6 +3399,7 @@ window.__ModuleLoader__.load({
         'data-immersive': immersive === true ? 'true' : 'false',
         onPointerDown: onRootPointerDown,
         onKeyDown: onRootKeyDown,
+        onKeyUp: onRootKeyUp,
       },
         createElement('div', { className: 'dsh-diagram-view-gallery-top' },
           createElement('div', { className: 'dsh-diagram-view-gallery-head' },
