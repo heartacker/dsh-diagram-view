@@ -254,7 +254,7 @@ DiagramPlugin o-- Gallery
 
 接管 `md` / `markdown` 扩展的文档预览（右侧栏 tab）：frontmatter 元数据、同款围栏渲染。预览中的卡片**正文不可点击**（避免误触全屏画廊），⤢ 仍可打开画廊。
 
-### 4. 「图库」入口（三处）
+### 4. 「图库」入口（两处）
 
 - **会话视图条**：会话头部「对话 | 轨迹」右侧的第三个 tab（`conversation.view`）；
 - **侧栏面板列表**：左侧图标栏（浏览更多插件 / 定时任务旁）的「图库」图标 + 主面板；
@@ -313,15 +313,6 @@ pnpm test           # 注册级 smoke + jsdom 渲染级 + 画廊交互级三套�
 ## 未实现的想法
 
 见 [TODO.md](TODO.md)。
-
-构建环境在相邻目录 `../mermaid-build`（esbuild iife + 内联 vendor）：
-
-```powershell
-node build.mjs        # 产出 ../dsh-diagram-view/client.js
-node smoke.mjs        # 物化 + 槽注册断言
-node render-test.mjs  # jsdom + React 18 挂载渲染
-node gallery-test.mjs # 画廊交互流（点击打开、键盘翻页、缩略图）
-```
 
 安装/升级到 DSH 桌面：先 `remove_bundle` 旧包，再 `install_bundle` 本目录（热升级即时生效，无需刷新页面）。
 

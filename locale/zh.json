@@ -1,7 +1,7 @@
 {
   "meta": {
-    "title": "图表与提示块渲染（mermaid · ECharts · WaveDrom · callout）",
-    "description": "将对话中的 mermaid、echarts（echart/chart 亦可）与 wavedrom 代码块渲染为图表，并收进会话画廊：点击图表卡片右上角 ⤢ 按钮打开全屏画廊，像相册一样翻阅本会话的全部图表 —— 上一张/下一张、缩略图条、滚轮/按钮缩放、拖拽平移、←/→ 翻页、Esc 关闭，还可复制源代码或下载 SVG；画廊以自然尺寸为基准缩放，1:1 即精确原始像素，并避开窗口标题栏。mermaid 与 ECharts 跟随浅色/深色主题；WaveDrom 固定浅色皮肤配浅色面板（其深色皮肤对比度不佳，与 AionUi 结论一致）。echarts 配置用 JSON5 容错解析（支持注释、尾逗号与 var option = 包装，但不执行代码）。另支持 callout 围栏：```callout important（类型也可写在正文首行 [!IMPORTANT]）渲染为 GitHub 风格五色提示块（提示/建议/重要/警告/当心），标题为「首行 + 空行」，正文为纯文本。工作区文件预览也接管 Markdown：以扩展优先级注册图表感知的 Markdown 实现（复刻官方预览的 frontmatter 拆分与相对图片解析，经共享 Markdown 委托分发上述围栏图层），预览工具栏可切回内置实现。消息流式输出期间显示源码，结束后以图表替换；解析失败回退显示源代码并附错误提示。交互设计参考 AionUi 的图表画廊（Apache-2.0）。禁用插件后恢复为普通代码块与内置预览。mermaid（MIT）、echarts（Apache-2.0）、wavedrom（MIT）与 JSON5（MIT）均内置于插件，仅在浏览器本地运行。",
+    "title": "图表渲染与全屏画廊（Mermaid · ECharts · Graphviz · 思维导图 · 乐谱 · 分子式 · WaveDrom · PlantUML · 数学 · 提示块）",
+    "description": "为对话与工作区 Markdown 预览提供会话级全屏图表画廊与 11 种围栏渲染（mermaid/diagram、echarts/echart/chart 的 JSON5 容错解析、wavedrom、dot/graphviz、markmap、abc、smiles、math、callout，以及默认源码/占位的联网可选 plantuml/uml 与网络图片），同时支持 GitHub alert 引用块、$$ 块级数学公式与聊天图片入册。点击 ⤢ 或双击卡片/聊天图片即可打开全屏相册，支持键盘/鼠标/触屏手势、沉浸模式、复制 PNG 位图、导出 SVG/PNG、批量下载 SVG 与导出单文件 HTML 相册，并提供跨会话「图库」面板。明暗主题自动跟随，Mermaid 源码支持热编辑；全部本地渲染库内置于插件，离线运行。",
     "detail": "docs/DETAIL.zh.md"
   }
 }

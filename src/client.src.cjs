@@ -1262,8 +1262,8 @@ const LAYER_CSS = `
 .dsh-diagram-view-alert[data-dsh-alert="important"]::before{content:"❗ " attr(data-dsh-alert-label);color:var(--dsw-alias-brand-primary)}
 .dsh-diagram-view-alert[data-dsh-alert="warning"]{border-left-color:var(--dsw-alias-state-warn-primary)}
 .dsh-diagram-view-alert[data-dsh-alert="warning"]::before{content:"⚠ " attr(data-dsh-alert-label);color:var(--dsw-alias-state-warn-primary)}
-.dsh-diagram-view-alert[data-dsh-alert="caution"]{border-left-color:var(--dsw-alias-state-danger-primary)}
-.dsh-diagram-view-alert[data-dsh-alert="caution"]::before{content:"⛔ " attr(data-dsh-alert-label);color:var(--dsw-alias-state-danger-primary)}
+.dsh-diagram-view-alert[data-dsh-alert="caution"]{border-left-color:var(--dsw-alias-state-error-primary)}
+.dsh-diagram-view-alert[data-dsh-alert="caution"]::before{content:"⛔ " attr(data-dsh-alert-label);color:var(--dsw-alias-state-error-primary)}
 .dsh-diagram-view-callout[data-type="note"] .dsh-diagram-view-callout-icon,.dsh-diagram-view-callout[data-type="note"] .dsh-diagram-view-callout-label{color:var(--dsw-alias-state-idle-primary)}
 .dsh-diagram-view-callout[data-type="tip"]{border-left-color:var(--dsw-alias-state-success-primary)}
 .dsh-diagram-view-callout[data-type="tip"] .dsh-diagram-view-callout-icon,.dsh-diagram-view-callout[data-type="tip"] .dsh-diagram-view-callout-label{color:var(--dsw-alias-state-success-primary)}
@@ -1917,6 +1917,7 @@ window.__ModuleLoader__.load({
           setState({ status: 'pending' })
           return undefined
         }
+        if (sourceView === true) return undefined
         const host = hostRef.current
         if (host === null) return undefined
         let cancelled = false
@@ -1937,7 +1938,7 @@ window.__ModuleLoader__.load({
           }
         })()
         return () => { cancelled = true }
-      }, [code, streaming])
+      }, [code, streaming, sourceView])
 
       // Snapshot the d3-built svg once it settles, for the gallery.
       const [snapshot, setSnapshot] = useState(null)
@@ -1997,6 +1998,7 @@ window.__ModuleLoader__.load({
           setState({ status: 'pending' })
           return undefined
         }
+        if (sourceView === true) return undefined
         const host = hostRef.current
         if (host === null) return undefined
         let cancelled = false
@@ -2015,7 +2017,7 @@ window.__ModuleLoader__.load({
           }
         })()
         return () => { cancelled = true }
-      }, [code, streaming])
+      }, [code, streaming, sourceView])
 
       const [snapshot, setSnapshot] = useState(null)
       useEffect(() => {
@@ -2074,6 +2076,7 @@ window.__ModuleLoader__.load({
           setState({ status: 'pending' })
           return undefined
         }
+        if (sourceView === true) return undefined
         const host = hostRef.current
         if (host === null) return undefined
         let cancelled = false
@@ -2103,7 +2106,7 @@ window.__ModuleLoader__.load({
           }
         })()
         return () => { cancelled = true }
-      }, [code, streaming, scheme])
+      }, [code, streaming, scheme, sourceView])
 
       const [snapshot, setSnapshot] = useState(null)
       useEffect(() => {
@@ -2174,7 +2177,7 @@ window.__ModuleLoader__.load({
       }, [code, streaming])
 
       useEffect(() => {
-        if (state.status !== 'ok') return undefined
+        if (state.status !== 'ok' || sourceView === true) return undefined
         const container = chartRef.current
         if (container === null) return undefined
         let disposed = false
@@ -2217,7 +2220,7 @@ window.__ModuleLoader__.load({
             chartInstance.current = null
           }
         }
-      }, [state.status, state.option, scheme])
+      }, [state.status, state.option, scheme, sourceView])
 
       useGalleryItem(sessionId, slot.id, gallerySvg, code, titleFromEchartsOption(state.status === 'ok' ? state.option : null) ?? t('gallery.kind.echarts'), 'echarts')
 
@@ -2440,6 +2443,13 @@ window.__ModuleLoader__.load({
      */
     function ChatMessageImages({ images, loadImage, align, compact, thumbnail, sessionId, t = fallbackT }) {
       const list = Array.isArray(images) ? images : []
+      const listKey = list.map(source => {
+        if (typeof source === 'string') return source
+        if (source !== null && typeof source === 'object') {
+          return [previewUrlOf(source) ?? '', source.url ?? '', source.id ?? '', source.path ?? '', source.fileId ?? '', source.name ?? ''].join('\0')
+        }
+        return ''
+      }).join('\n')
       const [urls, setUrls] = useState(() => list.map(() => null))
       useEffect(() => {
         let cancelled = false
@@ -2461,7 +2471,7 @@ window.__ModuleLoader__.load({
         })
         return () => { cancelled = true }
         // eslint-disable-next-line react-hooks/exhaustive-deps
-      }, [list.length, loadImage])
+      }, [listKey, loadImage])
       return createElement('div', {
         className: 'dsh-diagram-view-chat-images',
         'data-align': align === 'start' ? 'start' : 'end',
@@ -2489,7 +2499,7 @@ window.__ModuleLoader__.load({
     /** One message image: loads, registers into the gallery, opens on dblclick. */
     function ChatMessageImage({ url, source, sessionId, t }) {
       const slot = useDiagramSlot()
-      const gallerySvg = typeof url === 'string' && url !== '' ? '<img alt="" loading="lazy" src="' + url + '">' : null
+      const gallerySvg = typeof url === 'string' && url !== '' ? '<img alt="" loading="lazy" src="' + escapeHtml(url) + '">' : null
       const name = typeof source === 'object' && source !== null
         ? (source.name ?? source.alt ?? source.fileName ?? '')
         : ''
@@ -2673,17 +2683,40 @@ window.__ModuleLoader__.load({
      */
     function githubAlertsToFences(source) {
       if (typeof source !== 'string' || !source.includes('[!')) return source
-      return source.replace(/(^|\n)((?:[ \t]*>[ \t]?[^\n]*\n?)+)/g, (all, lead, block) => {
-        const lines = block.split('\n')
-        while (lines.length > 0 && lines[lines.length - 1] === '') lines.pop()
-        const first = (lines[0] ?? '').replace(/^[ \t]*>[ \t]?/, '').trim()
+      const lines = source.split('\n')
+      const out = []
+      let inCodeFence = false
+      let i = 0
+      while (i < lines.length) {
+        const line = lines[i]
+        if (/^[ \t]*(```|~~~)/.test(line)) {
+          inCodeFence = !inCodeFence
+          out.push(line)
+          i++
+          continue
+        }
+        if (inCodeFence === true || !/^[ \t]*>/.test(line)) {
+          out.push(line)
+          i++
+          continue
+        }
+        const block = []
+        while (i < lines.length && /^[ \t]*>/.test(lines[i])) {
+          block.push(lines[i])
+          i++
+        }
+        const first = (block[0] ?? '').replace(/^[ \t]*>[ \t]?/, '').trim()
         const marker = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*$/i.exec(first)
-        if (marker === null) return all
+        if (marker === null) {
+          out.push(...block)
+          continue
+        }
         const type = marker[1].toLowerCase()
-        const rest = lines.slice(1).map(line => line.replace(/^[ \t]*>[ \t]?/, ''))
+        const rest = block.slice(1).map(l => l.replace(/^[ \t]*>[ \t]?/, ''))
         while (rest.length > 0 && rest[rest.length - 1].trim() === '') rest.pop()
-        return lead + '```callout ' + type + '\n' + rest.join('\n') + '\n```'
-      })
+        out.push('```callout ' + type, ...rest, '```')
+      }
+      return out.join('\n')
     }
 
     /**
@@ -2909,7 +2942,7 @@ window.__ModuleLoader__.load({
       useEffect(() => { setLoaded(isTrustedImageUrl(parsed?.url)); setFailed(false) }, [parsed])
 
       const gallerySvg = parsed !== null && loaded === true && failed !== true
-        ? '<img alt="" loading="lazy" src="' + parsed.url + '">'
+        ? '<img alt="" loading="lazy" src="' + escapeHtml(parsed.url) + '">'
         : null
       useGalleryItem(sessionId, slot.id, gallerySvg, parsed === null ? (code ?? '') : parsed.url,
         parsed !== null && parsed.alt !== '' ? parsed.alt : t('gallery.kind.image'), 'image')
@@ -3360,7 +3393,7 @@ window.__ModuleLoader__.load({
         else if (event.key === 'ArrowLeft') goTo(activeIndex - 1)
         else if (event.key === 'ArrowRight') goTo(activeIndex + 1)
         else if (event.key === 'ArrowUp') { event.preventDefault(); zoomBy(GALLERY_ZOOM_STEP) }
-        else if (event.key === 'ArrowDown') { event.preventDefault(); zoomBy(-GALLERY_PAN_STEP) }
+        else if (event.key === 'ArrowDown') { event.preventDefault(); zoomBy(-GALLERY_ZOOM_STEP) }
         // WASD pans the viewport on physical key codes, IME-proof: W looks
         // up (picture slides down), D looks right (picture slides left) —
         // the same direction a drag would go.
@@ -3636,6 +3669,7 @@ window.__ModuleLoader__.load({
           key: 'diagram',
           id: MERMAID_LAYER_ID,
           locale: NS,
+          inject: () => ({ schemeSource }),
         }, MermaidFenceLayer))
         // PlantUML: server-rendered UML, also reachable via the uml alias.
         ctx.slots.inject('conversation.chat.markdown.fence', () => ctx.slots.register({
@@ -3659,18 +3693,19 @@ window.__ModuleLoader__.load({
         }, ImageFenceLayer))
         // Local text-rendered diagram families: Graphviz DOT (WASM),
         // markmap mind maps, ABC notation, SMILES molecules.
-        for (const [key, layer, id] of [
+        for (const [key, layer, id, extra] of [
           ['dot', GraphvizFenceLayer, DOT_LAYER_ID],
           ['graphviz', GraphvizFenceLayer, DOT_LAYER_ID],
           ['markmap', MarkmapFenceLayer, MARKMAP_LAYER_ID],
           ['abc', AbcFenceLayer, ABC_LAYER_ID],
-          ['smiles', SmilesFenceLayer, SMILES_LAYER_ID],
+          ['smiles', SmilesFenceLayer, SMILES_LAYER_ID, { inject: () => ({ schemeSource }) }],
         ]) {
           ctx.slots.inject('conversation.chat.markdown.fence', () => ctx.slots.register({
             name: 'conversation.chat.markdown.fence',
             key,
             id,
             locale: NS,
+            ...extra,
           }, layer))
         }
         // The diagram library: an icon in the sidebar panel list (beside
