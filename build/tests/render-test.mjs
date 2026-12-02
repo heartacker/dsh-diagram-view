@@ -73,12 +73,33 @@ const primitivesStub = {
   // against what the page actually provides.
   MarkdownText: React.memo(({ text }) => {
     const parts = []
+    // Markdown images become real <img> elements so DOM-driven features
+    // (the preview image gallery sync) can be exercised end to end.
+    const renderInline = (key, segment) => {
+      const imageRe = /!\[([^\]]*)\]\(([^)\s]+)\)/g
+      const children = []
+      let last = 0
+      let imageSeq = 0
+      let match
+      while ((match = imageRe.exec(segment)) !== null) {
+        if (match.index > last) children.push(segment.slice(last, match.index))
+        children.push(React.createElement('img', { key: key + '-i' + (imageSeq++), src: match[2], alt: match[1] }))
+        last = imageRe.lastIndex
+      }
+      if (last < segment.length) children.push(segment.slice(last))
+      return children
+    }
+    // Markdown splits paragraphs on blank lines; the stub must too, or every
+    // image in a fence-less document lands in one shared paragraph.
+    const renderParagraphs = (key, segment) => segment.split(/\n{2,}/).map((chunk, index) =>
+      chunk.trim() === '' ? null : React.createElement('p', { key: key + '-p' + index }, renderInline(key + '-p' + index, chunk))
+    ).filter(Boolean)
     const fenceRe = /```([^\n`]*)\n([\s\S]*?)```/g
     let last = 0
     let match
     let seq = 0
     while ((match = fenceRe.exec(text)) !== null) {
-      if (match.index > last) parts.push(React.createElement('p', { key: 'p' + seq }, text.slice(last, match.index)))
+      if (match.index > last) parts.push(...renderParagraphs('p' + seq, text.slice(last, match.index)))
       const info = match[1].trim().split(/\s+/)
       const rendered = stubRenderCode === null ? null : stubRenderCode({
         lang: info[0] === '' ? 'text' : info[0],
@@ -90,7 +111,7 @@ const primitivesStub = {
       last = fenceRe.lastIndex
       seq += 1
     }
-    if (last < text.length) parts.push(React.createElement('p', { key: 'p-end' }, text.slice(last)))
+    if (last < text.length) parts.push(...renderParagraphs('p-end', text.slice(last)))
     return React.createElement('div', { 'data-stub-markdown': 'true' }, parts)
   }),
   MarkdownDelegateProvider: ({ renderCode, children }) => {
@@ -304,6 +325,73 @@ await renderCase('document markdown body', documentBodyComponent, {
   sessionId: 's1',
   t,
 }, 1500)
+
+// Preview images join the gallery: a standalone trusted picture files
+// itself in, badge rows (two images in one paragraph) stay out, and a
+// double-click opens the viewer.
+{
+  const before = window.__DSH_DIAGRAM_VIEW__.galleryStore.get().items.length
+  const host = window.document.createElement('div')
+  window.document.body.appendChild(host)
+  const root = createRoot(host)
+  root.render(React.createElement(documentBodyComponent, {
+    content: {
+      kind: 'text',
+      text: '![截图](https://raw.githubusercontent.com/heartacker/dsh-diagram-view/main/docs/shot.png)\n\n[![a](https://img.shields.io/badge/x-y-blue)](https://e.com/u1) [![b](https://img.shields.io/badge/z-w-green)](https://e.com/u2)\n',
+      pages: [], eof: true,
+    },
+    resourceAddress: 'dsh-resource://file/shots.md',
+    useResource: () => ({ value: { absolutePath: 'C:\\ws\\shots.md' } }),
+    sessionId: 's1',
+    t,
+  }))
+  await new Promise(resolve => setTimeout(resolve, 600))
+  const items = window.__DSH_DIAGRAM_VIEW__.galleryStore.get().items
+  const added = items.slice(before)
+  const shot = added.find(item => item.kind === 'image' && item.code.includes('shot.png'))
+  const badges = added.filter(item => (item.code ?? '').includes('shields.io'))
+  const img = host.querySelector('img[src*="shot.png"]')
+  console.log('--- preview images into gallery ---')
+  console.log(' content image registered:', shot !== undefined,
+    '| badge rows excluded:', badges.length === 0,
+    '| dom stamped:', img !== null && img.getAttribute('data-dsh-diagram-view-diagram') !== null)
+  if (shot === undefined) throw new Error('a standalone preview image should join the gallery')
+  if (badges.length !== 0) throw new Error('badge-row images should stay out of the gallery')
+  if (img === null || img.getAttribute('data-dsh-diagram-view-diagram') === null) throw new Error('preview image should carry the gallery stamp')
+  // Unmount first, while the viewer is closed: unregister removes at once
+  // (an item the open viewer is showing only goes stale until close).
+  root.unmount()
+  await new Promise(resolve => setTimeout(resolve, 150))
+  const after = window.__DSH_DIAGRAM_VIEW__.galleryStore.get().items.length
+  console.log(' unmount unregisters:', after === before)
+  if (after !== before) throw new Error('unmounting the preview should drop its image items')
+  // Re-mount for the double-click flow on a fresh stamp.
+  const root2 = createRoot(host)
+  root2.render(React.createElement(documentBodyComponent, {
+    content: {
+      kind: 'text',
+      text: '![截图](https://raw.githubusercontent.com/heartacker/dsh-diagram-view/main/docs/shot.png)\n',
+      pages: [], eof: true,
+    },
+    resourceAddress: 'dsh-resource://file/shots.md',
+    useResource: () => ({ value: { absolutePath: 'C:\\ws\\shots.md' } }),
+    sessionId: 's1',
+    t,
+  }))
+  await new Promise(resolve => setTimeout(resolve, 600))
+  const items2 = window.__DSH_DIAGRAM_VIEW__.galleryStore.get().items
+  const shot2 = items2.find(item => item.kind === 'image' && item.code.includes('shot.png'))
+  const img2 = host.querySelector('img[src*="shot.png"]')
+  if (shot2 === undefined || img2 === null) throw new Error('remounted preview should re-register its image')
+  img2.dispatchEvent(new window.MouseEvent('dblclick', { bubbles: true }))
+  await new Promise(resolve => setTimeout(resolve, 150))
+  const opened = window.__DSH_DIAGRAM_VIEW__.galleryStore.get().open
+  console.log(' double-click opens the viewer:', opened !== null && opened.activeId === shot2.id)
+  if (opened === null || opened.activeId !== shot2.id) throw new Error('double-click should open the gallery on the image')
+  window.__DSH_DIAGRAM_VIEW__.galleryStore.set(state => ({ ...state, open: null }))
+  root2.unmount()
+  host.remove()
+}
 
 {
   const host = window.document.createElement('div')
@@ -545,13 +633,15 @@ if (!fenceComponents.has('dsh-image')) throw new Error('dsh-image fence not capt
   const html = host.innerHTML
   const remoteDeferred = html.includes('dsh-diagram-view-image-ph')
   const codeFenceKept = html.includes('![代码里](https://e.com/r)')
-  const relativeUntouched = html.includes('![相对图](./local.png)')
+  // The stub renders the markdown image; "untouched" means it passed through
+  // as a plain img (relative src intact), not a placeholder fence.
+  const relativeUntouched = /<img[^>]*src="\.\/local\.png"/.test(html) && /alt="相对图"/.test(html)
   console.log('--- document remote images ---')
   console.log(' remote deferred:', remoteDeferred, '| code-fence image kept:', codeFenceKept,
     '| relative image untouched:', relativeUntouched)
   if (remoteDeferred !== true) throw new Error('remote markdown image should become a placeholder fence')
   if (codeFenceKept !== true) throw new Error('image syntax inside a code fence was rewritten')
-  if (relativeUntouched !== true) throw new Error('relative image should stay verbatim')
+  if (relativeUntouched !== true) throw new Error('relative image should stay a plain img')
   root.unmount()
   host.remove()
 }

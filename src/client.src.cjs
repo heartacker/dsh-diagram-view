@@ -50,7 +50,7 @@ function vizFor() {
 const NS = 'diagram-view'
 
 /** Version reported by the diagnostics provider. */
-const PLUGIN_VERSION = '1.15.5'
+const PLUGIN_VERSION = '1.15.6'
 
 /** Slot-layer ids; fresh ids add layers beside Chat's math and diff layers. */
 const MERMAID_LAYER_ID = 'dsh-diagram-view/fence/mermaid'
@@ -1370,6 +1370,76 @@ window.__ModuleLoader__.load({
         return undefined
       }, [svg, code, sessionId, galleryId, title, kind])
       useEffect(() => () => { galleryActions.unregister(galleryId) }, [galleryId])
+    }
+
+    /**
+     * Host-rendered preview images — relative screenshots, trusted inline
+     * pictures — never pass a fence, so they would miss the gallery. This DOM
+     * sync (the chat-alert adaptor's philosophy: attributes and listeners
+     * only, never structure) watches the preview container and files every
+     * content <img> into the session gallery; double-click opens the viewer.
+     * Badge rows (several images in one paragraph) stay out — they are
+     * chrome, not content — and so do images inside this plugin's own cards.
+     */
+    function usePreviewImageGallery(rootRef, sessionId, active) {
+      useEffect(() => {
+        const root = rootRef.current
+        if (active !== true || root === null || sessionId === undefined) return undefined
+        const managed = new Map()
+        let seq = 0
+        const isContent = img => {
+          if (img.closest('.dsh-diagram-view') !== null) return false
+          const paragraph = img.closest('p')
+          if (paragraph !== null && paragraph.querySelectorAll('img').length > 1) return false
+          return true
+        }
+        const sync = () => {
+          const seen = new Set()
+          for (const img of root.querySelectorAll('img')) {
+            const src = img.getAttribute('src') ?? ''
+            if (src === '' || isContent(img) === false) continue
+            let entry = managed.get(img)
+            if (entry === undefined) {
+              seq += 1
+              const id = 'dsh-diagram-view-img-' + seq
+              entry = { id, open: () => { galleryActions.open(sessionId, id) } }
+              managed.set(img, entry)
+              img.setAttribute('data-dsh-diagram-view-diagram', id)
+              img.addEventListener('dblclick', entry.open)
+              img.style.cursor = 'zoom-in'
+            }
+            seen.add(img)
+            const alt = img.getAttribute('alt') ?? ''
+            const title = alt !== '' ? alt : decodeURIComponent(src.split('/').pop() ?? src).slice(0, 48)
+            const attr = src.replace(/&/g, '&amp;').replace(/"/g, '&quot;')
+            galleryActions.register(sessionId, {
+              id: entry.id, sessionId,
+              svg: '<img alt="" loading="lazy" src="' + attr + '">',
+              code: src, title, kind: 'image',
+            })
+          }
+          for (const [img, entry] of managed) {
+            if (seen.has(img) === true) continue
+            img.removeEventListener('dblclick', entry.open)
+            img.removeAttribute('data-dsh-diagram-view-diagram')
+            img.style.cursor = ''
+            managed.delete(img)
+            galleryActions.unregister(entry.id)
+          }
+        }
+        const observer = new MutationObserver(sync)
+        observer.observe(root, { childList: true, subtree: true })
+        sync()
+        return () => {
+          observer.disconnect()
+          for (const [img, entry] of managed) {
+            img.removeEventListener('dblclick', entry.open)
+            img.removeAttribute('data-dsh-diagram-view-diagram')
+            galleryActions.unregister(entry.id)
+          }
+          managed.clear()
+        }
+      }, [sessionId])
     }
 
     /**
@@ -3003,6 +3073,10 @@ window.__ModuleLoader__.load({
       const absolutePath = fileSnapshot !== null && typeof fileSnapshot === 'object'
         && fileSnapshot.value !== null && typeof fileSnapshot.value === 'object'
         && typeof fileSnapshot.value.absolutePath === 'string' ? fileSnapshot.value.absolutePath : undefined
+      // Host-rendered <img> elements never pass a fence; this sync files them
+      // into the session gallery so preview pictures browse like diagrams.
+      const documentRootRef = useRef(null)
+      usePreviewImageGallery(documentRootRef, sessionId, primitives !== null)
       const pathImages = useMemo(() => ({
         resolve: value => markdownImageUrl(document.baseURI, absolutePath, value),
       }), [absolutePath])
@@ -3037,7 +3111,7 @@ window.__ModuleLoader__.load({
       if (content === null || typeof content !== 'object' || content.kind !== 'text') {
         return documentFallback('', t('document.fallback') + ' — unexpected content', t)
       }
-      return createElement('div', { className: 'dsh-diagram-view-document' },
+      return createElement('div', { className: 'dsh-diagram-view-document', ref: documentRootRef },
         split === undefined ? null : createElement('div', { className: 'dsh-diagram-view-frontmatter' },
           createElement('pre', { className: 'dsh-diagram-view-frontmatter-source' }, split.source)),
         createElement(primitives.MarkdownDelegateProvider, { renderCode },

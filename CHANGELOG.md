@@ -2,6 +2,12 @@
 
 本文件记录 @heartacker/dsh-diagram-view 的全部版本。格式参照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [SemVer](https://semver.org/lang/zh-CN/)。
 
+## [1.15.6] — 2026-12-03
+
+### 新增
+
+- **`.md` 预览图片入画廊**：预览里由宿主直渲的图片（相对路径截图、可信内联图）此前从不经过围栏管线，进不了画廊。新增 DOM 同步（与聊天警示块适配器同思路，只加属性/监听、不动结构）：预览容器的 MutationObserver 把**内容图片**登记进会话画廊（盖章 `data-dsh-diagram-view-diagram` 保持 DOM 顺序、光标 zoom-in），**双击打开画廊**；卸载预览自动注销。**徽章行**（同一段落多图）与插件自身卡片内的图片排除在外。
+
 ## [1.15.5] — 2026-12-02
 
 ### 修复
