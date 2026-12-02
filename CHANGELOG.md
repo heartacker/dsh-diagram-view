@@ -2,6 +2,14 @@
 
 本文件记录 @heartacker/dsh-diagram-view 的全部版本。格式参照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [SemVer](https://semver.org/lang/zh-CN/)。
 
+## [1.15.2] — 2026-12-02
+
+### 修复
+
+- **复制图片失败的真正根因**：mermaid 默认 `htmlLabels` 把文字画进 `<foreignObject>`，独立加载的 SVG 会**污染 canvas**，`toBlob` 抛 SecurityError —— 位图从未生成，复制必然失败。移植 AionUi 的解法（Apache-2.0，重新实现）：栅格化前把 foreignObject 标签**转写为纯 SVG `<text>`**（多行居中、CJK 换行、粗体识别、内联颜色保留；KaTeX 公式快照保留原样）。
+- **三层复制降级链**（学 AionUi）：① 异步剪贴板 API（blob Promise 塞进 ClipboardItem 保活点击手势）→ ② 落定 blob 重写 → ③ **遗留 execCommand 复制**（离屏 contentEditable + 图片解码 + 选区复制，突破权限策略拒绝）→ 全拒时自动下载 PNG。每层失败原因记入 `console.warn`。
+- PNG 导出路径同样受益（共用栅格化入口）。
+
 ## [1.15.1] — 2026-12-02
 
 ### 修复

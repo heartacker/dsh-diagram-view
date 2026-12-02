@@ -50,7 +50,7 @@ function vizFor() {
 const NS = 'diagram-view'
 
 /** Version reported by the diagnostics provider. */
-const PLUGIN_VERSION = '1.15.1'
+const PLUGIN_VERSION = '1.15.2'
 
 /** Slot-layer ids; fresh ids add layers beside Chat's math and diff layers. */
 const MERMAID_LAYER_ID = '@heartacker/dsh-diagram-view/fence/mermaid'
@@ -660,6 +660,126 @@ function ensureSvgNamespaces(svg) {
   return svg.replace(/<svg\b/i, '<svg xmlns="http://www.w3.org/2000/svg"')
 }
 
+/**
+ * foreignObject → plain SVG text, the technique AionUi's diagramExport uses
+ * (Apache-2.0, reimplemented): standalone SVG images carrying
+ * <foreignObject> taint the canvas in Chromium, and mermaid's default
+ * htmlLabels draw every label that way — so PNG rasterization and clipboard
+ * copies die in toBlob. Each label becomes a centered multi-line <text>
+ * with CJK-aware wrapping; KaTeX snapshots keep their foreignObject (the
+ * math layout needs it).
+ */
+function measureTextWidth(text) {
+  let width = 0
+  for (let i = 0; i < text.length; i++) width += text.charCodeAt(i) > 255 ? 14 : 7.8
+  return width
+}
+
+function wrapTextToWidth(text, maxWidth) {
+  if (text === '' || maxWidth <= 0) return [text]
+  if (measureTextWidth(text) <= maxWidth) return [text]
+  // Tokenize into words and CJK characters, breaking after punctuation.
+  const tokens = []
+  let current = ''
+  for (const char of text) {
+    if (char.charCodeAt(0) > 255 || /\s/.test(char) || /[，。、；：！？（）()[\],.]/.test(char)) {
+      if (current !== '') { tokens.push(current); current = '' }
+      tokens.push(char)
+    } else {
+      current += char
+    }
+  }
+  if (current !== '') tokens.push(current)
+  const lines = []
+  let line = ''
+  let lineWidth = 0
+  for (const token of tokens) {
+    const tokenWidth = measureTextWidth(token)
+    if (lineWidth + tokenWidth > maxWidth && line.length > 0) {
+      lines.push(line.trim())
+      line = token.trimStart()
+      lineWidth = measureTextWidth(line)
+    } else {
+      line += token
+      lineWidth += tokenWidth
+    }
+  }
+  if (line.trim() !== '') lines.push(line.trim())
+  return lines
+}
+
+function convertForeignObjectToSvgText(svg, defaultTextColor) {
+  if (svg.includes('foreignObject') !== true) return svg
+  return svg.replace(
+    /<foreignObject\b([^>]*)>([\s\S]*?)<\/foreignObject>/gi,
+    (fullMatch, attrs, content) => {
+      // KaTeX formulas keep their foreignObject: rich layout, inlined fonts.
+      if (content.includes('katex')) return fullMatch
+      const x = Number(/\bx\s*=\s*["']([-+]?[\d.]+)["']/i.exec(attrs)?.[1]) || 0
+      const y = Number(/\by\s*=\s*["']([-+]?[\d.]+)["']/i.exec(attrs)?.[1]) || 0
+      const w = Number(/\bwidth\s*=\s*["']([\d.]+)["']/i.exec(attrs)?.[1]) || 0
+      const h = Number(/\bheight\s*=\s*["']([\d.]+)["']/i.exec(attrs)?.[1]) || 0
+      const centerX = x + w / 2
+      const centerY = y + h / 2
+      const maxLineWidth = Math.max(140, w > 0 ? w * 1.08 : 200)
+      const colorMatch = /\bcolor\s*:\s*([^;"]+)/i.exec(content)
+      const fill = colorMatch !== null ? colorMatch[1].trim() : defaultTextColor
+      const normalized = content
+        .replace(/<br\s*\/?>/gi, '\n')
+        .replace(/<\/p>/gi, '\n')
+        .replace(/<\/div>/gi, '\n')
+        .replace(/<\/h[1-6]>/gi, '\n')
+      const lines = []
+      for (const rawLine of normalized.split('\n')) {
+        const trimmed = rawLine.trim()
+        if (trimmed === '') continue
+        const isBold = /<(b|strong)\b/i.test(trimmed)
+        const cleanText = trimmed
+          .replace(/<[^>]*>/g, '')
+          .replace(/&nbsp;/g, ' ')
+          .replace(/&bull;/g, '•')
+          .replace(/&hellip;/g, '…')
+          .replace(/&mdash;/g, '—')
+          .replace(/&ndash;/g, '–')
+          .replace(/&copy;/g, '©')
+          .replace(/&amp;/g, '&')
+          .replace(/&lt;/g, '<')
+          .replace(/&gt;/g, '>')
+          .trim()
+        if (cleanText === '') continue
+        for (const wrapped of wrapTextToWidth(cleanText, maxLineWidth)) {
+          lines.push({ text: wrapped, isBold })
+        }
+      }
+      if (lines.length === 0) return ''
+      const lineHeight = 1.45
+      const startDy = -((lines.length - 1) * lineHeight) / 2
+      const tspans = lines
+        .map((line, index) => {
+          const dy = index === 0 ? startDy.toFixed(2) + 'em' : lineHeight + 'em'
+          const boldAttr = line.isBold ? ' font-weight="600"' : ' font-weight="400"'
+          const escaped = line.text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+          return '<tspan x="' + centerX + '" dy="' + dy + '"' + boldAttr + '>' + escaped + '</tspan>'
+        })
+        .join('')
+      return '<text x="' + centerX + '" y="' + centerY + '" text-anchor="middle" dominant-baseline="central" stroke="none" fill="' + fill
+        + '" font-family="-apple-system, BlinkMacSystemFont, \'Segoe UI\', Roboto, \'Helvetica Neue\', Arial, \'Noto Sans\', sans-serif" font-size="14">' + tspans + '</text>'
+    },
+  )
+}
+
+/** Whether a CSS color string reads as dark, for label-text defaults. */
+function colorReadsDark(color) {
+  const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(String(color ?? '').trim())
+  if (hex === null) return false
+  let digits = hex[1]
+  if (digits.length === 3) digits = digits.split('').map(c => c + c).join('')
+  const r = parseInt(digits.slice(0, 2), 16)
+  const g = parseInt(digits.slice(2, 4), 16)
+  const b = parseInt(digits.slice(4, 6), 16)
+  return (0.299 * r + 0.587 * g + 0.114 * b) / 255 < 0.5
+}
+
 /** The string twin of svgNaturalSize: viewBox first, then width/height. */
 function svgStringNaturalSize(svg) {
   const attrs = /<svg\b([^>]*)>/i.exec(svg)
@@ -693,7 +813,10 @@ function rasterizeSvgToPng(svg, options) {
   const scale = (options && options.scale) || PNG_EXPORT_SCALE
   const background = options === undefined || options.background === undefined ? null : options.background
   return new Promise((resolve, reject) => {
-    const markup = sizedSvgForRaster(ensureSvgNamespaces(svg), scale)
+    // foreignObject labels become plain text first, or the canvas taints.
+    const textColor = colorReadsDark(background) ? '#e5e6eb' : '#1d2129'
+    const prepared = convertForeignObjectToSvgText(ensureSvgNamespaces(svg), textColor)
+    const markup = sizedSvgForRaster(prepared, scale)
     const blob = new Blob([markup], { type: 'image/svg+xml;charset=utf-8' })
     const url = URL.createObjectURL(blob)
     const image = new Image()
@@ -745,35 +868,76 @@ function rasterizeSvgToPng(svg, options) {
 }
 
 /**
- * Copy one diagram SVG to the clipboard as a PNG image. Chromium expires
- * the click's user activation while async rasterization runs, so the blob
- * Promise goes straight into the ClipboardItem — write() is called before
- * the gesture dies. If that still bounces, the settled blob retries once
- * and the result carries the reason plus the blob for a download fallback.
+ * Copy a PNG blob through the legacy execCommand path — the fallback for
+ * pages whose permission policy rejects navigator.clipboard.write, learned
+ * from AionUi (Apache-2.0, reimplemented): an offscreen contentEditable
+ * area holding the decoded image, selected, then copied.
+ */
+async function copyPngViaExecCommand(pngBlob) {
+  const url = URL.createObjectURL(pngBlob)
+  const container = document.createElement('div')
+  container.contentEditable = 'true'
+  container.style.position = 'fixed'
+  container.style.left = '-9999px'
+  const image = document.createElement('img')
+  image.src = url
+  container.appendChild(image)
+  document.body.appendChild(container)
+  try {
+    await image.decode()
+    const selection = window.getSelection()
+    const range = document.createRange()
+    range.selectNodeContents(container)
+    if (selection !== null) {
+      selection.removeAllRanges()
+      selection.addRange(range)
+    }
+    if (document.execCommand('copy') !== true) throw new Error('execCommand copy returned false')
+  } finally {
+    if (window.getSelection() !== null) window.getSelection().removeAllRanges()
+    document.body.removeChild(container)
+    URL.revokeObjectURL(url)
+  }
+}
+
+/**
+ * Copy one diagram SVG to the clipboard as a PNG image, AionUi's three-tier
+ * ladder: the async clipboard API (blob Promise inside the ClipboardItem so
+ * write() fires inside the click's activation window), then the settled
+ * blob again, then the legacy execCommand copy. The result carries the
+ * settled blob so a total refusal can still degrade to a download.
  */
 async function copySvgImageToClipboard(svg, background) {
-  if (typeof ClipboardItem !== 'function'
-    || typeof navigator !== 'object' || navigator === null || navigator.clipboard === undefined
-    || typeof navigator.clipboard.write !== 'function') {
-    return { ok: false, reason: 'clipboard-unsupported', blob: null }
+  const warn = message => {
+    if (typeof console !== 'undefined' && typeof console.warn === 'function') {
+      console.warn('diagram-view: copy image:', message)
+    }
   }
+  const canWrite = typeof ClipboardItem === 'function'
+    && typeof navigator === 'object' && navigator !== null && navigator.clipboard !== undefined
+    && typeof navigator.clipboard.write === 'function'
   const raster = rasterizeSvgToPng(svg, { background })
-  try {
-    await navigator.clipboard.write([new ClipboardItem({ 'image/png': raster })])
-    return { ok: true }
-  } catch (primaryError) {
-    let blob = null
-    try { blob = await raster } catch { /* rasterization itself failed */ }
-    if (blob !== null) {
+  if (canWrite) {
+    try {
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': raster })])
+      return { ok: true }
+    } catch (error) { warn('async clipboard rejected: ' + String(error && error.name)) }
+  }
+  let blob = null
+  try { blob = await raster } catch (error) { warn('rasterization failed: ' + String(error && error.message)) }
+  if (blob !== null) {
+    if (canWrite) {
       try {
         await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })])
         return { ok: true }
-      } catch (retryError) {
-        return { ok: false, reason: String((retryError && retryError.name) || retryError), blob }
-      }
+      } catch (error) { warn('settled clipboard write rejected: ' + String(error && error.name)) }
     }
-    return { ok: false, reason: String((primaryError && primaryError.name) || primaryError), blob: null }
+    try {
+      await copyPngViaExecCommand(blob)
+      return { ok: true }
+    } catch (error) { warn('execCommand copy failed: ' + String(error && error.message)) }
   }
+  return { ok: false, reason: 'all-tiers-failed', blob }
 }
 
 /** Turn a copy-image failure into the best available user outcome. */

@@ -666,6 +666,16 @@ if (messageImagesComponent === null) throw new Error('message images component n
 // Card header copy-image: an echarts card exposes the picture-copy button;
 // clicking it without ClipboardItem support degrades to the failed note.
 {
+  // jsdom never loads blob URLs in Image; fail fast so the rasterization
+  // promise rejects immediately instead of waiting out the 4s timeout.
+  const realImage = window.Image
+  window.Image = class {
+    set src(value) {
+      window.setTimeout(() => {
+        if (typeof this.onerror === 'function') this.onerror(new window.Event('error'))
+      }, 0)
+    }
+  }
   const host = window.document.createElement('div')
   window.document.body.appendChild(host)
   const root = createRoot(host)
@@ -684,6 +694,7 @@ if (messageImagesComponent === null) throw new Error('message images component n
   const note = host.querySelector('.dsh-diagram-view-card-note')
   console.log(' feedback note shown:', note !== null, '| text:', note?.textContent ?? 'none')
   if (note === null) throw new Error('copy-image click should show a feedback note')
+  window.Image = realImage
   root.unmount()
   host.remove()
 }
