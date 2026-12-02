@@ -291,6 +291,8 @@ const DICTIONARIES = {
     'gallery.zoomIn': '放大',
     'gallery.zoomOut': '缩小',
     'gallery.zoomReset': '重置缩放',
+    'gallery.help': '操作指南',
+    'gallery.helpTooltip': '操作指南\n• 翻页：← / →、鼠标侧键、左右边缘点击、触屏滑动\n• 缩放：↑ / ↓、滚轮、双指捏合、1:1 还原\n• 平移：WASD、拖拽\n• 沉浸模式：空格或单击空白处\n• 复制：Ctrl+C 复制图片、Alt+C 复制源码\n• 导出：Ctrl+D 打开导出菜单\n• 关闭：Esc',
   },
   en: {
     'diagram.label': 'Mermaid diagram',
@@ -370,6 +372,8 @@ const DICTIONARIES = {
     'gallery.zoomIn': 'Zoom in',
     'gallery.zoomOut': 'Zoom out',
     'gallery.zoomReset': 'Reset zoom',
+    'gallery.help': 'Help & shortcuts',
+    'gallery.helpTooltip': 'Controls & Shortcuts\n• Navigate: ← / →, mouse side buttons, edge click, swipe\n• Zoom: ↑ / ↓, wheel, pinch, 1:1 reset\n• Pan: WASD, drag\n• Immersive: Space or click stage\n• Copy: Ctrl+C image, Alt+C source\n• Export: Ctrl+D export menu\n• Close: Esc',
   },
 }
 
@@ -3477,10 +3481,11 @@ window.__ModuleLoader__.load({
           single ? null : createElement('span', { className: 'dsh-diagram-view-gallery-counter' }, t('gallery.counter', { index: activeIndex + 1, total: items.length })),
           createElement('span', { className: 'dsh-diagram-view-gallery-spacer' }),
           copyNote === null ? null : createElement('span', { className: copyNote === 'copied' ? 'dsh-diagram-view-gallery-copied' : 'dsh-diagram-view-gallery-failed' }, t(copyNoteKeyFor(copyNote))),
+          createElement('button', { type: 'button', className: 'dsh-diagram-view-gallery-button', 'aria-label': t('gallery.help'), title: t('gallery.helpTooltip') }, 'ⓘ'),
           createElement('button', { type: 'button', className: 'dsh-diagram-view-gallery-button', 'aria-label': t('gallery.zoomOut'), title: t('gallery.zoomOut'), disabled: view.zoom <= GALLERY_MIN_SCALE + 0.001, onClick: () => { zoomBy(-GALLERY_ZOOM_STEP) } }, '−'),
           createElement('button', { type: 'button', className: 'dsh-diagram-view-gallery-button', 'aria-label': t('gallery.zoomIn'), title: t('gallery.zoomIn'), disabled: view.zoom >= GALLERY_MAX_SCALE - 0.001, onClick: () => { zoomBy(GALLERY_ZOOM_STEP) } }, '+'),
           createElement('button', { type: 'button', className: 'dsh-diagram-view-gallery-button', 'aria-label': t('gallery.zoomReset'), title: t('gallery.zoomReset'), onClick: () => { setView(prev => ({ ...prev, zoom: prev.base > 0 ? 1 / prev.base : 1, x: 0, y: 0 })) } }, '1:1'),
-          createElement('button', { type: 'button', className: 'dsh-diagram-view-gallery-button', onClick: copySource, title: t('gallery.copySource') + ' (Alt+C)' }, t('gallery.copySource')),
+          createElement('button', { type: 'button', className: 'dsh-diagram-view-gallery-button', disabled: active.kind === 'image', onClick: copySource, title: t('gallery.copySource') + ' (Alt+C)' }, t('gallery.copySource')),
           createElement('button', { type: 'button', className: 'dsh-diagram-view-gallery-button', 'aria-label': t('gallery.copyImage'), title: t('gallery.copyImage') + ' (Ctrl+C)', onClick: copyImageActive }, '🖼'),
           createElement('span', { className: 'dsh-diagram-view-gallery-export', ref: exportMenuRef },
             createElement('button', {
@@ -3492,7 +3497,7 @@ window.__ModuleLoader__.load({
               onClick: () => { setExportMenuOpen(prev => !prev) },
             }, '⤓ ' + t('gallery.export.menu')),
             exportMenuOpen === true ? createElement('div', { className: 'dsh-diagram-view-gallery-export-menu', role: 'menu' },
-              createElement('button', { type: 'button', role: 'menuitem', onClick: () => { exportActive('svg') } }, t('gallery.export.svg')),
+              createElement('button', { type: 'button', role: 'menuitem', disabled: active.kind === 'image', onClick: () => { exportActive('svg') } }, t('gallery.export.svg')),
               createElement('button', { type: 'button', role: 'menuitem', onClick: () => { exportActive('light') } }, t('gallery.export.pngLight')),
               createElement('button', { type: 'button', role: 'menuitem', onClick: () => { exportActive('dark') } }, t('gallery.export.pngDark')),
               createElement('button', { type: 'button', role: 'menuitem', onClick: () => { exportActive('transparent') } }, t('gallery.export.pngTransparent')),
