@@ -2,6 +2,13 @@
 
 本文件记录 @heartacker/dsh-diagram-view 的全部版本。格式参照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [SemVer](https://semver.org/lang/zh-CN/)。
 
+## [1.15.4] — 2026-12-02
+
+### 文档
+
+- README 头部新增 shields 徽章行：DSH 插件 / npm 版本 / 下载量 / GitHub stars / last commit / license；
+- 「安装」节新增**懒人一键装**：整段复制 text 围栏发给 DSH AI 助手即可代装（含 GitHub 仓库、npm 包名与 `install_bundle` 命令）。
+
 ## [1.15.3] — 2026-12-02
 
 ### 修复

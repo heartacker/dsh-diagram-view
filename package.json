@@ -1,6 +1,6 @@
 {
   "name": "@heartacker/dsh-diagram-view",
-  "version": "1.15.3",
+  "version": "1.15.4",
   "description": "Session-wide full-screen diagram gallery for DeepSeek Harness: every mermaid, echarts, Graphviz, markmap, ABC, SMILES, PlantUML and math diagram plus chat images in one album - keyboard/mouse/touch paging, zoom and pan, immersive mode, Ctrl+C PNG copy, SVG/PNG export, batch download, and a shareable single-file HTML album - backed by rich fence rendering in chat and .md previews. ｜ 为 DeepSeek Harness 打造会话级全屏图表画廊：mermaid、echarts、Graphviz、思维导图、乐谱、分子式、PlantUML、数学公式与聊天图片汇入同一本相册 —— 键盘/鼠标/触屏翻页缩放、沉浸模式、Ctrl+C 复制 PNG、SVG/PNG 导出、批量下载、可分享的单文件 HTML 相册；聊天与 .md 预览同源渲染 11 种围栏。",
   "type": "module",
   "license": "MIT",
