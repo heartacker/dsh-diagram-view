@@ -15,6 +15,12 @@
 | ![微信收款码 · 给 AI 买 token](docs/sponsor-wechat.png) | ![支付宝收款码 · 请作者喝咖啡](docs/sponsor-alipay.png) |
 | 微信扫一扫 | 支付宝扫一扫 |
 
+## 效果预览
+
+| 全屏画廊（翻页 · 缩放 · 复制 · 导出） | 聊天卡片 + `.md` 实时预览 |
+| :---: | :---: |
+| ![全屏画廊预览](docs/gallery-preview.png) | ![聊天与文档预览](docs/chat-and-readme-preview.png) |
+
 一张图看清全貌（本图由本插件渲染，即自演示）：
 
 ```mermaid
