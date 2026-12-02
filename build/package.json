@@ -2,7 +2,7 @@
   "name": "dsh-diagram-view-build",
   "version": "1.15.0",
   "private": true,
-  "description": "Build and test environment for @heartacker/dsh-diagram-view. Kept in build/ so installing the plugin from git does not pull dev-only vendors.",
+  "description": "Build and test environment for dsh-diagram-view. Kept in build/ so installing the plugin from git does not pull dev-only vendors.",
   "dependencies": {
     "@viz-js/viz": "^3.31.0",
     "abcjs": "^6.7.3",

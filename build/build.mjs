@@ -1,5 +1,5 @@
 /**
- * Build the @heartacker/dsh-diagram-view browser bundle.
+ * Build the dsh-diagram-view browser bundle.
  *
  * Inlines every vendor into one self-contained IIFE that registers its
  * factory through window.__ModuleLoader__.load. React is not bundled: the

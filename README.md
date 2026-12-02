@@ -1,11 +1,9 @@
-# @heartacker/dsh-diagram-view
+# dsh-diagram-view
 
-[![DSH 插件](https://img.shields.io/badge/DSH-插件-6f42c1)](https://github.com/heartacker/dsh-diagram-view)
-[![npm](https://img.shields.io/npm/v/@heartacker/dsh-diagram-view?logo=npm)](https://www.npmjs.com/package/@heartacker/dsh-diagram-view)
-[![downloads](https://img.shields.io/npm/dt/@heartacker/dsh-diagram-view)](https://www.npmjs.com/package/@heartacker/dsh-diagram-view)
-[![stars](https://img.shields.io/github/stars/heartacker/dsh-diagram-view?logo=github)](https://github.com/heartacker/dsh-diagram-view/stargazers)
-[![last commit](https://img.shields.io/github/last-commit/heartacker/dsh-diagram-view)](https://github.com/heartacker/dsh-diagram-view/commits)
-[![license](https://img.shields.io/npm/l/@heartacker/dsh-diagram-view)](./LICENSE)
+[![npm version](https://img.shields.io/npm/v/dsh-diagram-view?logo=npm)](https://www.npmjs.com/package/dsh-diagram-view)
+[![license](https://img.shields.io/badge/license-MIT-blue)](./LICENSE)
+[![CI](https://github.com/heartacker/dsh-diagram-view/actions/workflows/ci.yml/badge.svg)](https://github.com/heartacker/dsh-diagram-view/actions/workflows/ci.yml)
+[![DeepSeek Harness](https://img.shields.io/badge/DeepSeek%20Harness-Plugin-6f42c1)](https://github.com/heartacker/dsh-diagram-view)
 
 为 DeepSeek Harness 带来一个**会话级全屏图表画廊**：聊天与 `.md` 预览里的每一张 mermaid、echarts、Graphviz、思维导图、乐谱、分子式、PlantUML、数学公式 —— **连同聊天里的图片** —— 全部汇入同一本相册，一键翻页、缩放、复制、导出、分享。渲染层支撑 11 种围栏与 GitHub alert / `$$` 数学块语法。原名 `dsh-mermaid-view`，因早已不止 mermaid 而更名。
 
@@ -268,37 +266,39 @@ DiagramPlugin o-- Gallery
 
 需要较新的 DSH（含 `conversation.view` / `conversation.chat.message.images` 等槽位；0.2.x 系列）。
 
+### 方式一：CLI 一键安装（推荐）
+
+```bash
+dsh plugin --profile web add dsh-diagram-view
+```
+
+### 方式二：复制给 AI 助手安装
+
 > [!TIP]
 > **懒人一键装**：把下面代码块整段复制、粘贴给你的 DSH AI 助手，它会帮你装好 👇
 
 ```text
-为我的 DeepSeek Harness 安装插件 @heartacker/dsh-diagram-view ——
+为我的 DeepSeek Harness 安装插件 dsh-diagram-view ——
 会话级全屏图表画廊：聊天与 .md 预览里的 mermaid / echarts / Graphviz / 思维导图 / 乐谱 / 分子式 / PlantUML / 数学公式，连同聊天图片全部汇入同一本相册，一键翻页、缩放、复制、导出、分享单文件 HTML 相册。
 GitHub 仓库：https://github.com/heartacker/dsh-diagram-view
-npm 包：@heartacker/dsh-diagram-view
-请执行：install_bundle @heartacker/dsh-diagram-view
+npm 包：dsh-diagram-view
+请执行：dsh plugin --profile web add dsh-diagram-view
 ```
 
-**方式一：GitHub 直装**（让 agent 执行，或用 plugin_manager）：
+### 其他安装方式
 
-```
-install_bundle  github:heartacker/dsh-diagram-view
-```
+- **GitHub 直装**（`client.js` 构建产物随仓库分发，git 安装无需本地构建）：
 
-`client.js` 构建产物随仓库分发，git 安装无需本地构建。
+  ```text
+  install_bundle  github:heartacker/dsh-diagram-view
+  ```
 
-**方式二：本地路径**（clone 后）：
+- **本地路径**（clone 后）：
 
-```
-git clone https://github.com/heartacker/dsh-diagram-view.git
-install_bundle  <clone 的路径>
-```
-
-**方式三：npm**（发布后）：
-
-```
-install_bundle  @heartacker/dsh-diagram-view
-```
+  ```bash
+  git clone https://github.com/heartacker/dsh-diagram-view.git
+  # 然后执行：install_bundle <clone 的路径>
+  ```
 
 ## 从源码构建 / 测试
 

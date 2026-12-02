@@ -4,4 +4,4 @@
 # rendering; the Host half registers nothing.
 - insert:
     - id: diagram-view
-      name: '@heartacker/dsh-diagram-view'
+      name: 'dsh-diagram-view'

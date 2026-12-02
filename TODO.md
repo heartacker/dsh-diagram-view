@@ -1,6 +1,6 @@
 # TODO / 路线图
 
-`@heartacker/dsh-diagram-view` 尚未实现的想法，按价值与工作量分组。勾掉一项就把它挪进 README 的版本历史。
+`dsh-diagram-view` 尚未实现的想法，按价值与工作量分组。勾掉一项就把它挪进 README 的版本历史。
 
 ## 高价值（下一步候选）
 
