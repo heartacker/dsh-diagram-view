@@ -56,7 +56,8 @@
     "locale/*.json",
     "docs",
     "icon.svg",
-    "CHANGELOG.md"
+    "CHANGELOG.md",
+    "demo.md"
   ],
   "scripts": {
     "build": "node build/build.mjs",
