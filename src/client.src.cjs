@@ -50,7 +50,7 @@ function vizFor() {
 const NS = 'diagram-view'
 
 /** Version reported by the diagnostics provider. */
-const PLUGIN_VERSION = '1.15.0'
+const PLUGIN_VERSION = '1.15.1'
 
 /** Slot-layer ids; fresh ids add layers beside Chat's math and diff layers. */
 const MERMAID_LAYER_ID = '@heartacker/dsh-diagram-view/fence/mermaid'
@@ -280,6 +280,7 @@ const DICTIONARIES = {
     'gallery.copyFailed': '复制失败',
     'gallery.download': '下载 SVG',
     'gallery.copyImage': '复制图片',
+    'gallery.copyImageDownloaded': '剪贴板被拒，已下载 PNG',
     'gallery.export.menu': '导出图片',
     'gallery.export.svg': 'SVG（矢量）',
     'gallery.export.pngLight': 'PNG · 浅色底',
@@ -358,6 +359,7 @@ const DICTIONARIES = {
     'gallery.copyFailed': 'Copy failed',
     'gallery.download': 'Download SVG',
     'gallery.copyImage': 'Copy image',
+    'gallery.copyImageDownloaded': 'Clipboard refused, PNG downloaded',
     'gallery.export.menu': 'Export image',
     'gallery.export.svg': 'SVG (vector)',
     'gallery.export.pngLight': 'PNG · light',
@@ -742,16 +744,51 @@ function rasterizeSvgToPng(svg, options) {
   })
 }
 
-/** Copy one diagram SVG to the clipboard as a PNG image. */
+/**
+ * Copy one diagram SVG to the clipboard as a PNG image. Chromium expires
+ * the click's user activation while async rasterization runs, so the blob
+ * Promise goes straight into the ClipboardItem — write() is called before
+ * the gesture dies. If that still bounces, the settled blob retries once
+ * and the result carries the reason plus the blob for a download fallback.
+ */
 async function copySvgImageToClipboard(svg, background) {
-  const blob = await rasterizeSvgToPng(svg, { background })
   if (typeof ClipboardItem !== 'function'
     || typeof navigator !== 'object' || navigator === null || navigator.clipboard === undefined
     || typeof navigator.clipboard.write !== 'function') {
-    return false
+    return { ok: false, reason: 'clipboard-unsupported', blob: null }
   }
-  await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })])
-  return true
+  const raster = rasterizeSvgToPng(svg, { background })
+  try {
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': raster })])
+    return { ok: true }
+  } catch (primaryError) {
+    let blob = null
+    try { blob = await raster } catch { /* rasterization itself failed */ }
+    if (blob !== null) {
+      try {
+        await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })])
+        return { ok: true }
+      } catch (retryError) {
+        return { ok: false, reason: String((retryError && retryError.name) || retryError), blob }
+      }
+    }
+    return { ok: false, reason: String((primaryError && primaryError.name) || primaryError), blob: null }
+  }
+}
+
+/** Turn a copy-image failure into the best available user outcome. */
+function applyCopyImageResult(result, note, item) {
+  if (result.ok === true) { note('copied'); return }
+  if (typeof console !== 'undefined' && typeof console.warn === 'function') {
+    console.warn('diagram-view: copy image failed:', result.reason)
+  }
+  if (result.blob !== null && item !== undefined) {
+    // The clipboard said no; a downloaded PNG beats an empty hand.
+    triggerDownload(fileStemFor(item) + '.png', 'image/png', result.blob)
+    note('downloaded')
+    return
+  }
+  note('failed')
 }
 
 /** The page's current surface color, for theme-matched PNG backgrounds. */
@@ -762,6 +799,13 @@ function themeSurfaceColor(fallback) {
   } catch {
     return fallback
   }
+}
+
+/** Locale key for one transient copy note state. */
+function copyNoteKeyFor(state) {
+  if (state === 'copied') return 'gallery.copied'
+  if (state === 'downloaded') return 'gallery.copyImageDownloaded'
+  return 'gallery.copyFailed'
 }
 
 /**
@@ -1258,7 +1302,7 @@ window.__ModuleLoader__.load({
         const svg = filed !== undefined && typeof filed.svg === 'string' && filed.svg.startsWith('<svg') ? filed.svg : null
         if (svg === null) { setImageNote('failed'); return }
         copySvgImageToClipboard(svg, themeSurfaceColor('#ffffff'))
-          .then(ok => { setImageNote(ok ? 'copied' : 'failed') }, () => { setImageNote('failed') })
+          .then(result => { applyCopyImageResult(result, setImageNote, filed) }, () => { setImageNote('failed') })
       }
       return createElement('div', {
         className: 'dsh-diagram-view-frame',
@@ -1287,7 +1331,7 @@ window.__ModuleLoader__.load({
           ),
           createElement('span', { className: 'dsh-diagram-view-card-actions' },
             (copyNote === null && imageNote === null) ? null : createElement('span', { className: 'dsh-diagram-view-card-note' },
-              t((imageNote ?? copyNote) === 'copied' ? 'gallery.copied' : 'gallery.copyFailed')),
+              t(copyNoteKeyFor(imageNote ?? copyNote))),
             createElement('button', {
               type: 'button',
               className: 'dsh-diagram-view-card-action',
@@ -3120,7 +3164,7 @@ window.__ModuleLoader__.load({
       // theme backdrop baked in so pasted images stay readable anywhere.
       const copyImageActive = () => {
         copySvgImageToClipboard(svgForDownload(), themeSurfaceColor('#ffffff'))
-          .then(ok => { setCopyNote(ok ? 'copied' : 'failed') }, () => { setCopyNote('failed') })
+          .then(result => { applyCopyImageResult(result, setCopyNote, active) }, () => { setCopyNote('failed') })
       }
       // The export menu: SVG keeps the vector path; PNG rasterizes at 2x with
       // the chosen backdrop painted under the picture.
@@ -3187,7 +3231,7 @@ window.__ModuleLoader__.load({
           ),
           single ? null : createElement('span', { className: 'dsh-diagram-view-gallery-counter' }, t('gallery.counter', { index: activeIndex + 1, total: items.length })),
           createElement('span', { className: 'dsh-diagram-view-gallery-spacer' }),
-          copyNote === null ? null : createElement('span', { className: copyNote === 'copied' ? 'dsh-diagram-view-gallery-copied' : 'dsh-diagram-view-gallery-failed' }, t(copyNote === 'copied' ? 'gallery.copied' : 'gallery.copyFailed')),
+          copyNote === null ? null : createElement('span', { className: copyNote === 'copied' ? 'dsh-diagram-view-gallery-copied' : 'dsh-diagram-view-gallery-failed' }, t(copyNoteKeyFor(copyNote))),
           createElement('button', { type: 'button', className: 'dsh-diagram-view-gallery-button', 'aria-label': t('gallery.zoomOut'), title: t('gallery.zoomOut'), disabled: view.zoom <= GALLERY_MIN_SCALE + 0.001, onClick: () => { zoomBy(-GALLERY_ZOOM_STEP) } }, '−'),
           createElement('button', { type: 'button', className: 'dsh-diagram-view-gallery-button', 'aria-label': t('gallery.zoomIn'), title: t('gallery.zoomIn'), disabled: view.zoom >= GALLERY_MAX_SCALE - 0.001, onClick: () => { zoomBy(GALLERY_ZOOM_STEP) } }, '+'),
           createElement('button', { type: 'button', className: 'dsh-diagram-view-gallery-button', 'aria-label': t('gallery.zoomReset'), title: t('gallery.zoomReset'), onClick: () => { setView(prev => ({ ...prev, zoom: prev.base > 0 ? 1 / prev.base : 1, x: 0, y: 0 })) } }, '1:1'),

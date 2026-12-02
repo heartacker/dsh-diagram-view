@@ -2,6 +2,13 @@
 
 本文件记录 @heartacker/dsh-diagram-view 的全部版本。格式参照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [SemVer](https://semver.org/lang/zh-CN/)。
 
+## [1.15.1] — 2026-12-02
+
+### 修复
+
+- **复制图片失败**（Chromium 用户激活过期）：栅格化的 blob Promise 直接传入 `ClipboardItem`，`clipboard.write` 在点击手势的有效窗口内先行调用；仍被拒时用已落定的 blob 重试一次。
+- **优雅降级**：剪贴板仍拒绝时自动**下载 PNG**并提示「剪贴板被拒，已下载 PNG」，不让用户空手而归；失败原因记入 `console.warn` 便于诊断。
+
 ## [1.15.0] — 2026-12-02
 
 ### 新增

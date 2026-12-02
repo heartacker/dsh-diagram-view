@@ -1,6 +1,6 @@
 {
   "name": "@heartacker/dsh-diagram-view",
-  "version": "1.15.0",
+  "version": "1.15.1",
   "description": "Rich diagram rendering for DeepSeek Harness (DSH): mermaid, echarts, Graphviz DOT, markmap, ABC notation, SMILES, PlantUML, math and callout fences in chat and .md previews, plus a full-screen gallery with touch gestures, copy-image and SVG/PNG export, and a cross-session diagram library panel. ｜ 为 DeepSeek Harness 聊天与 .md 预览渲染 mermaid、echarts、Graphviz、思维导图、ABC 乐谱、SMILES 分子式、PlantUML、数学公式与提示块；全屏画廊（触屏手势、复制图片、SVG/PNG 导出、HTML 相册）+ 跨会话图库面板。",
   "type": "module",
   "license": "MIT",
