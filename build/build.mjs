@@ -16,6 +16,7 @@ import path from 'node:path'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const pkgDir = path.resolve(here, '..')
+const vendorDir = path.join(here, 'node_modules')
 
 await build({
   entryPoints: [path.join(pkgDir, 'src', 'client.src.cjs')],
@@ -26,16 +27,16 @@ await build({
   minify: true,
   outfile: path.join(pkgDir, 'client.js'),
   alias: {
-    mermaid: path.join(pkgDir, 'node_modules', 'mermaid'),
-    echarts: path.join(pkgDir, 'node_modules', 'echarts'),
-    json5: path.join(pkgDir, 'node_modules', 'json5'),
-    wavedrom: path.join(pkgDir, 'node_modules', 'wavedrom'),
-    'wavedrom/skins/default.js': path.join(pkgDir, 'node_modules', 'wavedrom', 'skins', 'default.js'),
-    '@viz-js/viz': path.join(pkgDir, 'node_modules', '@viz-js', 'viz'),
-    'markmap-lib': path.join(pkgDir, 'node_modules', 'markmap-lib'),
-    'markmap-view': path.join(pkgDir, 'node_modules', 'markmap-view'),
-    abcjs: path.join(pkgDir, 'node_modules', 'abcjs'),
-    'smiles-drawer': path.join(pkgDir, 'node_modules', 'smiles-drawer'),
+    mermaid: path.join(vendorDir, 'mermaid'),
+    echarts: path.join(vendorDir, 'echarts'),
+    json5: path.join(vendorDir, 'json5'),
+    wavedrom: path.join(vendorDir, 'wavedrom'),
+    'wavedrom/skins/default.js': path.join(vendorDir, 'wavedrom', 'skins', 'default.js'),
+    '@viz-js/viz': path.join(vendorDir, '@viz-js', 'viz'),
+    'markmap-lib': path.join(vendorDir, 'markmap-lib'),
+    'markmap-view': path.join(vendorDir, 'markmap-view'),
+    abcjs: path.join(vendorDir, 'abcjs'),
+    'smiles-drawer': path.join(vendorDir, 'smiles-drawer'),
   },
   define: { 'process.env.NODE_ENV': '"production"' },
   logLevel: 'info',

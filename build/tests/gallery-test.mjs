@@ -138,14 +138,65 @@ openButtons[1]?.click()
 await wait(200)
 console.log('after opening card B  -> stage:', stageMarker(), '| title:', titleText())
 
-// Batch export buttons are present in the toolbar.
+// Toolbar: copy-image button, export menu (opens with four formats), batch
+// downloads and the album export are all present.
 {
   const overlay = overlayHost.querySelector('.dsh-diagram-view-gallery')
-  const copyAll = overlay !== null ? overlay.querySelector('button[aria-label="gallery.copyAll"]') : null
+  const copyImage = overlay !== null ? overlay.querySelector('button[aria-label="gallery.copyImage"]') : null
   const downloadAll = overlay !== null ? overlay.querySelector('button[aria-label="gallery.downloadAll"]') : null
   const album = overlay !== null ? overlay.querySelector('button[aria-label="gallery.exportAlbum"]') : null
-  console.log('export buttons:', copyAll !== null, downloadAll !== null, album !== null)
-  if (copyAll === null || downloadAll === null || album === null) throw new Error('batch export buttons missing')
+  console.log('toolbar buttons:', copyImage !== null, downloadAll !== null, album !== null)
+  if (copyImage === null || downloadAll === null || album === null) throw new Error('toolbar buttons missing')
+  const exportButton = overlay.querySelector('button[aria-label="gallery.export.menu"]')
+  if (exportButton === null) throw new Error('export menu button missing')
+  exportButton.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
+  await wait(150)
+  const overlayAfter = overlayHost.querySelector('.dsh-diagram-view-gallery')
+  const items = [...(overlayAfter !== null ? overlayAfter.querySelectorAll('.dsh-diagram-view-gallery-export-menu button') : [])]
+  console.log('export menu items:', items.length)
+  if (items.length !== 4) throw new Error('export menu should offer four formats')
+  window.document.body.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true }))
+  await wait(150)
+  const closed = overlayHost.querySelectorAll('.dsh-diagram-view-gallery-export-menu').length
+  console.log('export menu closed on outside mousedown:', closed === 0)
+}
+
+// Keyboard: WASD pans, ArrowUp zooms, Ctrl+D toggles the export menu,
+// Alt+C runs the source copy path.
+{
+  const root = overlayHost.querySelector('.dsh-diagram-view-gallery')
+  if (root === null) throw new Error('overlay closed before keyboard test')
+  const fire = (key, mods) => root.dispatchEvent(new window.KeyboardEvent('keydown', {
+    key, bubbles: true, cancelable: true, ...(mods ?? {}),
+  }))
+  const transform = () => {
+    const canvas = overlayHost.querySelector('.dsh-diagram-view-gallery-canvas')
+    return canvas !== null ? canvas.style.transform : ''
+  }
+  const panBefore = transform()
+  fire('d')
+  await wait(120)
+  console.log('WASD pans the picture:', transform() !== panBefore)
+  // jsdom stages measure 0x0, so base fit scale is 0 and the transform
+  // string cannot show zoom changes; observe the zoomOut button instead -
+  // it disables exactly at the clamp floor the ArrowDown presses hit.
+  const zoomOut = () => overlayHost.querySelector('button[aria-label="gallery.zoomOut"]')
+  fire('ArrowDown'); await wait(100)
+  fire('ArrowDown'); await wait(100)
+  fire('ArrowDown'); await wait(100)
+  fire('ArrowDown'); await wait(150)
+  const atFloor = zoomOut() !== null && zoomOut().disabled === true
+  fire('ArrowUp'); await wait(150)
+  const offFloor = zoomOut() !== null && zoomOut().disabled === false
+  console.log('ArrowDown zooms to clamp floor:', atFloor, '| ArrowUp zooms back:', offFloor)
+  if (atFloor !== true || offFloor !== true) throw new Error('arrow zoom keys should drive the zoom')
+  fire('d', { ctrlKey: true })
+  await wait(120)
+  const open = overlayHost.querySelectorAll('.dsh-diagram-view-gallery-export-menu').length
+  console.log('Ctrl+D opens the export menu:', open === 1)
+  fire('c', { altKey: true })
+  await wait(120)
+  console.log('Alt+C handled:', overlayHost.querySelector('.dsh-diagram-view-gallery') !== null)
 }
 
 // Touch swipe paging: a fitting diagram tracks the gesture and flips on lift.

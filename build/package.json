@@ -1,0 +1,21 @@
+{
+  "name": "dsh-diagram-view-build",
+  "version": "1.15.0",
+  "private": true,
+  "description": "Build and test environment for @heartacker/dsh-diagram-view. Kept in build/ so installing the plugin from git does not pull dev-only vendors.",
+  "dependencies": {
+    "@viz-js/viz": "^3.31.0",
+    "abcjs": "^6.7.3",
+    "echarts": "^6.1.0",
+    "esbuild": "0.25.10",
+    "jsdom": "^31.0.1",
+    "json5": "^2.2.3",
+    "markmap-lib": "^0.18.13",
+    "markmap-view": "^0.18.13",
+    "mermaid": "12.4.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "smiles-drawer": "^2.4.2",
+    "wavedrom": "^3.8.0"
+  }
+}

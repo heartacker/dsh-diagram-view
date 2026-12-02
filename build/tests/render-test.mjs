@@ -663,4 +663,29 @@ if (messageImagesComponent === null) throw new Error('message images component n
   host.remove()
 }
 
+// Card header copy-image: an echarts card exposes the picture-copy button;
+// clicking it without ClipboardItem support degrades to the failed note.
+{
+  const host = window.document.createElement('div')
+  window.document.body.appendChild(host)
+  const root = createRoot(host)
+  root.render(React.createElement(fenceComponents.get('echarts'), {
+    code: JSON.stringify({ title: { text: 'COPY-IMG' }, xAxis: { type: 'category', data: ['a'] }, yAxis: { type: 'value' }, series: [{ type: 'bar', data: [1] }] }),
+    children: React.createElement('pre', null, 'ECH-RAW'),
+    sessionId: 's1', t,
+  }))
+  await new Promise(resolve => setTimeout(resolve, 1500))
+  const button = host.querySelector('button[aria-label="card.copyImage"]')
+  console.log('--- card copy image ---')
+  console.log(' copy-image button on card head:', button !== null)
+  if (button === null) throw new Error('card head should expose the copy-image button')
+  button.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
+  await new Promise(resolve => setTimeout(resolve, 300))
+  const note = host.querySelector('.dsh-diagram-view-card-note')
+  console.log(' feedback note shown:', note !== null, '| text:', note?.textContent ?? 'none')
+  if (note === null) throw new Error('copy-image click should show a feedback note')
+  root.unmount()
+  host.remove()
+}
+
 console.log('RENDER TEST DONE')

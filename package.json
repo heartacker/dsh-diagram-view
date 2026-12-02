@@ -1,6 +1,6 @@
 {
   "name": "@heartacker/dsh-diagram-view",
-  "version": "1.14.0",
+  "version": "1.15.0",
   "description": "Rich rendering for DeepSeek Harness conversations and .md previews: mermaid, echarts, wavedrom, Graphviz DOT, markmap, ABC notation, SMILES, PlantUML, math and callout fences, a full-screen diagram gallery with touch gestures, and a cross-session diagram library panel.",
   "type": "module",
   "license": "MIT",
@@ -42,21 +42,6 @@
   "scripts": {
     "build": "node build/build.mjs",
     "test": "node build/parse-check.mjs && node build/tests/smoke.mjs && node build/tests/render-test.mjs && node build/tests/gallery-test.mjs"
-  },
-  "devDependencies": {
-    "@viz-js/viz": "^3.31.0",
-    "abcjs": "^6.7.3",
-    "echarts": "^6.1.0",
-    "esbuild": "0.25.10",
-    "jsdom": "^31.0.1",
-    "json5": "^2.2.3",
-    "markmap-lib": "^0.18.13",
-    "markmap-view": "^0.18.13",
-    "mermaid": "12.4.0",
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1",
-    "smiles-drawer": "^2.4.2",
-    "wavedrom": "^3.8.0"
   },
   "dsh": {
     "bundle": { "patch": "./cordis.patch.yml" },

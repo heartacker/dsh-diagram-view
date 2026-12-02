@@ -2,6 +2,7 @@
 # is committed so git installs work without a build step)
 node_modules/
 debug-out.txt
+parse-out.txt
 render-out.txt
 smoke-out.txt
 gallery-out.txt

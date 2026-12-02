@@ -50,7 +50,7 @@ function vizFor() {
 const NS = 'diagram-view'
 
 /** Version reported by the diagnostics provider. */
-const PLUGIN_VERSION = '1.14.0'
+const PLUGIN_VERSION = '1.15.0'
 
 /** Slot-layer ids; fresh ids add layers beside Chat's math and diff layers. */
 const MERMAID_LAYER_ID = '@heartacker/dsh-diagram-view/fence/mermaid'
@@ -270,6 +270,7 @@ const DICTIONARIES = {
     'library.all': '全部',
     'card.preview': '预览',
     'card.source': '源码',
+    'card.copyImage': '复制图片',
     'gallery.close': '关闭画廊',
     'gallery.counter': '{index} / {total}',
     'gallery.prev': '上一张',
@@ -278,7 +279,12 @@ const DICTIONARIES = {
     'gallery.copied': '已复制',
     'gallery.copyFailed': '复制失败',
     'gallery.download': '下载 SVG',
-    'gallery.copyAll': '复制全部源码',
+    'gallery.copyImage': '复制图片',
+    'gallery.export.menu': '导出图片',
+    'gallery.export.svg': 'SVG（矢量）',
+    'gallery.export.pngLight': 'PNG · 浅色底',
+    'gallery.export.pngDark': 'PNG · 深色底',
+    'gallery.export.pngTransparent': 'PNG · 透明底',
     'gallery.downloadAll': '下载全部 SVG',
     'gallery.exportAlbum': '导出 HTML 相册',
     'gallery.zoomIn': '放大',
@@ -342,6 +348,7 @@ const DICTIONARIES = {
     'library.all': 'All',
     'card.preview': 'Preview',
     'card.source': 'Source',
+    'card.copyImage': 'Copy image',
     'gallery.close': 'Close gallery',
     'gallery.counter': '{index} / {total}',
     'gallery.prev': 'Previous diagram',
@@ -350,7 +357,12 @@ const DICTIONARIES = {
     'gallery.copied': 'Copied',
     'gallery.copyFailed': 'Copy failed',
     'gallery.download': 'Download SVG',
-    'gallery.copyAll': 'Copy all sources',
+    'gallery.copyImage': 'Copy image',
+    'gallery.export.menu': 'Export image',
+    'gallery.export.svg': 'SVG (vector)',
+    'gallery.export.pngLight': 'PNG · light',
+    'gallery.export.pngDark': 'PNG · dark',
+    'gallery.export.pngTransparent': 'PNG · transparent',
     'gallery.downloadAll': 'Download all SVGs',
     'gallery.exportAlbum': 'Export HTML album',
     'gallery.zoomIn': 'Zoom in',
@@ -392,6 +404,8 @@ let appliedMermaidTheme = null
 const GALLERY_MIN_SCALE = 0.25
 const GALLERY_MAX_SCALE = 4
 const GALLERY_ZOOM_STEP = 0.25
+/** Keyboard pan distance for WASD, in stage pixels per key press. */
+const GALLERY_PAN_STEP = 60
 
 /** Clamp a gallery zoom factor to its bounds, rounded to two decimals. */
 const clampScale = scale => Math.min(GALLERY_MAX_SCALE, Math.max(GALLERY_MIN_SCALE, Math.round(scale * 100) / 100))
@@ -630,6 +644,124 @@ function withBakedBackdrop(svg, fill) {
   if (parts === null || parts.length !== 4 || !parts.every(Number.isFinite) || parts[2] <= 0 || parts[3] <= 0) return svg
   const rect = '<rect x="' + parts[0] + '" y="' + parts[1] + '" width="' + parts[2] + '" height="' + parts[3] + '" fill="' + fill + '"/>'
   return svg.slice(0, match.index + match[0].length) + rect + svg.slice(match.index + match[0].length)
+}
+
+/**
+ * Export rasterization, learned from AionUi's diagramExport: size the SVG to
+ * a fixed multiple of its natural box, load it through a blob URL, and paint
+ * it on a canvas so PNG exports stay crisp on HiDPI screens.
+ */
+const PNG_EXPORT_SCALE = 2
+
+function ensureSvgNamespaces(svg) {
+  if (/<svg\b[^>]*\sxmlns\s*=/i.test(svg)) return svg
+  return svg.replace(/<svg\b/i, '<svg xmlns="http://www.w3.org/2000/svg"')
+}
+
+/** The string twin of svgNaturalSize: viewBox first, then width/height. */
+function svgStringNaturalSize(svg) {
+  const attrs = /<svg\b([^>]*)>/i.exec(svg)
+  const attrText = attrs === null ? '' : attrs[1]
+  const viewBox = /viewBox\s*=\s*("([^"]*)"|'([^']*)')/i.exec(attrText)
+  if (viewBox !== null) {
+    const parts = (viewBox[2] ?? viewBox[3]).trim().split(/[\s,]+/).map(Number)
+    if (parts.length === 4 && parts.every(Number.isFinite) && parts[2] > 0 && parts[3] > 0) {
+      return { width: parts[2], height: parts[3] }
+    }
+  }
+  const width = Number(/(?:^|\s)width\s*=\s*"([^"]*)"/i.exec(attrText)?.[1])
+  const height = Number(/(?:^|\s)height\s*=\s*"([^"]*)"/i.exec(attrText)?.[1])
+  if (Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0) {
+    return { width, height }
+  }
+  return { width: 800, height: 600 }
+}
+
+function sizedSvgForRaster(svg, scale) {
+  const size = svgStringNaturalSize(svg)
+  const width = Math.max(1, Math.round(size.width * scale))
+  const height = Math.max(1, Math.round(size.height * scale))
+  return svg.replace(/<svg\b([^>]*)>/i, (match, attrs) =>
+    '<svg' + attrs.replace(/\s*(width|height)\s*=\s*("[^"]*"|'[^']*')/gi, '')
+      + ' width="' + width + '" height="' + height + '">')
+}
+
+/** Rasterize one diagram SVG into a PNG blob; transparent or filled bg. */
+function rasterizeSvgToPng(svg, options) {
+  const scale = (options && options.scale) || PNG_EXPORT_SCALE
+  const background = options === undefined || options.background === undefined ? null : options.background
+  return new Promise((resolve, reject) => {
+    const markup = sizedSvgForRaster(ensureSvgNamespaces(svg), scale)
+    const blob = new Blob([markup], { type: 'image/svg+xml;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const image = new Image()
+    let settled = false
+    const cleanup = () => {
+      window.clearTimeout(timer)
+      URL.revokeObjectURL(url)
+    }
+    const timer = window.setTimeout(() => {
+      if (settled) return
+      settled = true
+      cleanup()
+      reject(new Error('rasterization timed out'))
+    }, 4000)
+    image.onload = () => {
+      if (settled) return
+      try {
+        const canvas = document.createElement('canvas')
+        canvas.width = image.naturalWidth || 1
+        canvas.height = image.naturalHeight || 1
+        const context = canvas.getContext('2d')
+        if (context === null) throw new Error('canvas 2d context unavailable')
+        if (background !== null && background !== 'transparent') {
+          context.fillStyle = background
+          context.fillRect(0, 0, canvas.width, canvas.height)
+        }
+        context.drawImage(image, 0, 0, canvas.width, canvas.height)
+        canvas.toBlob(result => {
+          if (settled) return
+          settled = true
+          cleanup()
+          if (result !== null) resolve(result)
+          else reject(new Error('canvas toBlob failed'))
+        }, 'image/png')
+      } catch (error) {
+        settled = true
+        cleanup()
+        reject(error)
+      }
+    }
+    image.onerror = () => {
+      if (settled) return
+      settled = true
+      cleanup()
+      reject(new Error('svg rasterization failed'))
+    }
+    image.src = url
+  })
+}
+
+/** Copy one diagram SVG to the clipboard as a PNG image. */
+async function copySvgImageToClipboard(svg, background) {
+  const blob = await rasterizeSvgToPng(svg, { background })
+  if (typeof ClipboardItem !== 'function'
+    || typeof navigator !== 'object' || navigator === null || navigator.clipboard === undefined
+    || typeof navigator.clipboard.write !== 'function') {
+    return false
+  }
+  await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })])
+  return true
+}
+
+/** The page's current surface color, for theme-matched PNG backgrounds. */
+function themeSurfaceColor(fallback) {
+  try {
+    const value = getComputedStyle(document.body).getPropertyValue('--dsw-alias-bg-layer-1').trim()
+    return value === '' ? fallback : value
+  } catch {
+    return fallback
+  }
 }
 
 /**
@@ -1007,6 +1139,10 @@ const LAYER_CSS = `
 .dsh-diagram-view-chat-images[data-thumbnail="true"] .dsh-diagram-view-chat-image{width:56px;height:56px;object-fit:cover}
 .dsh-diagram-view-chat-image-pending{width:240px;height:150px;background:var(--dsw-alias-bg-layer-2)}
 .dsh-diagram-view-gallery-button{display:inline-flex;align-items:center;justify-content:center;min-width:30px;height:30px;padding:0 8px;border:1px solid var(--dsw-alias-border-l1);border-radius:7px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font-size:13px;line-height:1;cursor:pointer}
+.dsh-diagram-view-gallery-export{position:relative;display:inline-flex}
+.dsh-diagram-view-gallery-export-menu{position:absolute;top:calc(100% + 6px);right:0;z-index:20;display:flex;flex-direction:column;gap:2px;min-width:160px;padding:6px;background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l1);border-radius:9px;box-shadow:0 10px 28px rgba(0,0,0,.18)}
+.dsh-diagram-view-gallery-export-menu button{display:block;width:100%;border:none;border-radius:6px;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;text-align:left;padding:7px 10px;cursor:pointer;white-space:nowrap}
+.dsh-diagram-view-gallery-export-menu button:hover{background:var(--dsw-alias-bg-layer-3,rgba(128,128,128,.16))}
 .dsh-diagram-view-gallery-button:hover{background:var(--dsw-alias-bg-layer-2)}
 .dsh-diagram-view-gallery-button[disabled]{opacity:.45;cursor:default}
 .dsh-diagram-view-gallery-copied{color:var(--dsw-alias-state-success-primary)}
@@ -1107,6 +1243,23 @@ window.__ModuleLoader__.load({
      * diagram content (or the host's raw code block in source mode).
      */
     function DiagramCard({ t, lang, openGallery, galleryId, content, sourceView, onToggleSource, copyNote, onCopySource }) {
+      // Copy-image lives inside the card: the settled SVG is already filed in
+      // the gallery store under this card's id, so no layer needs to wire a
+      // callback. The note clears itself like the copy-source one.
+      const [imageNote, setImageNote] = useState(null)
+      useEffect(() => {
+        if (imageNote === null) return undefined
+        const timer = window.setTimeout(() => { setImageNote(null) }, 1500)
+        return () => { window.clearTimeout(timer) }
+      }, [imageNote])
+      const onCopyImage = () => {
+        const items = galleryStore.get().items
+        const filed = items.find(item => item.id === galleryId)
+        const svg = filed !== undefined && typeof filed.svg === 'string' && filed.svg.startsWith('<svg') ? filed.svg : null
+        if (svg === null) { setImageNote('failed'); return }
+        copySvgImageToClipboard(svg, themeSurfaceColor('#ffffff'))
+          .then(ok => { setImageNote(ok ? 'copied' : 'failed') }, () => { setImageNote('failed') })
+      }
       return createElement('div', {
         className: 'dsh-diagram-view-frame',
         'data-dsh-diagram-view-diagram': galleryId,
@@ -1133,8 +1286,15 @@ window.__ModuleLoader__.load({
             }, t('card.source')),
           ),
           createElement('span', { className: 'dsh-diagram-view-card-actions' },
-            copyNote == null ? null : createElement('span', { className: 'dsh-diagram-view-card-note' },
-              t(copyNote === 'copied' ? 'gallery.copied' : 'gallery.copyFailed')),
+            (copyNote === null && imageNote === null) ? null : createElement('span', { className: 'dsh-diagram-view-card-note' },
+              t((imageNote ?? copyNote) === 'copied' ? 'gallery.copied' : 'gallery.copyFailed')),
+            createElement('button', {
+              type: 'button',
+              className: 'dsh-diagram-view-card-action',
+              'aria-label': t('card.copyImage'),
+              title: t('card.copyImage'),
+              onClick: onCopyImage,
+            }, '🖼'),
             createElement('button', {
               type: 'button',
               className: 'dsh-diagram-view-card-action',
@@ -2664,6 +2824,20 @@ window.__ModuleLoader__.load({
       const [edgeZone, setEdgeZone] = useState(null)
       const suppressClickRef = useRef(false)
       const [copyNote, setCopyNote] = useState(null)
+      // The export popover: a small format menu (SVG / PNG light / dark /
+      // transparent) that closes on outside mousedown, like AionUi's save menu.
+      const [exportMenuOpen, setExportMenuOpen] = useState(false)
+      const exportMenuRef = useRef(null)
+      useEffect(() => {
+        if (exportMenuOpen !== true) return undefined
+        const closeMenus = event => {
+          if (exportMenuRef.current === null || exportMenuRef.current.contains(event.target) === false) {
+            setExportMenuOpen(false)
+          }
+        }
+        document.addEventListener('mousedown', closeMenus)
+        return () => { document.removeEventListener('mousedown', closeMenus) }
+      }, [exportMenuOpen])
       const dragRef = useRef(null)
       // Touch gesture state: every finger on the stage, and the active pinch.
       const pointersRef = useRef(null)
@@ -2749,6 +2923,12 @@ window.__ModuleLoader__.load({
       }
       const zoomBy = delta => {
         setView(prev => ({ ...prev, zoom: clampScale(prev.zoom + delta) }))
+      }
+      // WASD pans the viewport, camera-style: W looks up, so the picture
+      // slides down and content above enters view — matching mouse dragging
+      // and document scrolling, not flicking the picture.
+      const panBy = (dx, dy) => {
+        setView(prev => ({ ...prev, x: prev.x + dx, y: prev.y + dy }))
       }
       // Whether the scaled diagram overflows the stage, and panning is due.
       const contentOverflows = () => {
@@ -2872,11 +3052,34 @@ window.__ModuleLoader__.load({
         else if (event.button === 4) { event.preventDefault(); goTo(activeIndex + 1) }
       }
       const onRootKeyDown = event => {
+        // Clipboard and export shortcuts come first: Ctrl+C copies the
+        // picture, Alt+C the source, Ctrl+D pops the export menu.
+        if (event.ctrlKey === true && (event.key === 'c' || event.key === 'C')) {
+          event.preventDefault()
+          copyImageActive()
+          return
+        }
+        if (event.altKey === true && (event.key === 'c' || event.key === 'C')) {
+          event.preventDefault()
+          copySource()
+          return
+        }
+        if (event.ctrlKey === true && (event.key === 'd' || event.key === 'D')) {
+          event.preventDefault()
+          setExportMenuOpen(prev => !prev)
+          return
+        }
         if (event.key === 'Escape') { event.stopPropagation(); galleryActions.close() }
-        else if (event.key === 'ArrowLeft' || event.key === 'a') goTo(activeIndex - 1)
-        else if (event.key === 'ArrowRight' || event.key === 'd') goTo(activeIndex + 1)
-        else if (event.key === 'w') zoomBy(GALLERY_ZOOM_STEP)
-        else if (event.key === 's') zoomBy(-GALLERY_ZOOM_STEP)
+        else if (event.key === 'ArrowLeft') goTo(activeIndex - 1)
+        else if (event.key === 'ArrowRight') goTo(activeIndex + 1)
+        else if (event.key === 'ArrowUp') { event.preventDefault(); zoomBy(GALLERY_ZOOM_STEP) }
+        else if (event.key === 'ArrowDown') { event.preventDefault(); zoomBy(-GALLERY_ZOOM_STEP) }
+        // WASD pans the viewport: W looks up (picture slides down), D looks
+        // right (picture slides left) — the same direction a drag would go.
+        else if (event.key === 'w' || event.key === 'W') panBy(0, GALLERY_PAN_STEP)
+        else if (event.key === 's' || event.key === 'S') panBy(0, -GALLERY_PAN_STEP)
+        else if (event.key === 'a' || event.key === 'A') panBy(GALLERY_PAN_STEP, 0)
+        else if (event.key === 'd' || event.key === 'D') panBy(-GALLERY_PAN_STEP, 0)
         else if (event.key === ' ') {
           // Space toggles immersive, mirroring a stage click; preventDefault
           // keeps any focused button from double-firing.
@@ -2912,6 +3115,29 @@ window.__ModuleLoader__.load({
         } else {
           setCopyNote('failed')
         }
+      }
+      // Ctrl+C / 🖼: the active diagram onto the clipboard as a PNG bitmap,
+      // theme backdrop baked in so pasted images stay readable anywhere.
+      const copyImageActive = () => {
+        copySvgImageToClipboard(svgForDownload(), themeSurfaceColor('#ffffff'))
+          .then(ok => { setCopyNote(ok ? 'copied' : 'failed') }, () => { setCopyNote('failed') })
+      }
+      // The export menu: SVG keeps the vector path; PNG rasterizes at 2x with
+      // the chosen backdrop painted under the picture.
+      const exportActive = format => {
+        setExportMenuOpen(false)
+        if (format === 'svg') { downloadSvg(); return }
+        const background = format === 'transparent' ? 'transparent' : format === 'dark' ? '#1d2129' : '#ffffff'
+        rasterizeSvgToPng(svgForDownload(), { background })
+          .then(blob => {
+            const url = URL.createObjectURL(blob)
+            const anchor = document.createElement('a')
+            anchor.href = url
+            anchor.download = fileStemFor(active) + '.png'
+            anchor.click()
+            window.setTimeout(() => { URL.revokeObjectURL(url) }, 1000)
+          })
+          .catch(() => { setCopyNote('failed') })
       }
       // A math snapshot wraps KaTeX HTML; the page stylesheet styles it here
       // but a standalone file needs the rules embedded to keep the layout.
@@ -2965,14 +3191,24 @@ window.__ModuleLoader__.load({
           createElement('button', { type: 'button', className: 'dsh-diagram-view-gallery-button', 'aria-label': t('gallery.zoomOut'), title: t('gallery.zoomOut'), disabled: view.zoom <= GALLERY_MIN_SCALE + 0.001, onClick: () => { zoomBy(-GALLERY_ZOOM_STEP) } }, '−'),
           createElement('button', { type: 'button', className: 'dsh-diagram-view-gallery-button', 'aria-label': t('gallery.zoomIn'), title: t('gallery.zoomIn'), disabled: view.zoom >= GALLERY_MAX_SCALE - 0.001, onClick: () => { zoomBy(GALLERY_ZOOM_STEP) } }, '+'),
           createElement('button', { type: 'button', className: 'dsh-diagram-view-gallery-button', 'aria-label': t('gallery.zoomReset'), title: t('gallery.zoomReset'), onClick: () => { setView(prev => ({ ...prev, zoom: prev.base > 0 ? 1 / prev.base : 1, x: 0, y: 0 })) } }, '1:1'),
-          createElement('button', { type: 'button', className: 'dsh-diagram-view-gallery-button', onClick: copySource, title: t('gallery.copySource') }, t('gallery.copySource')),
-          createElement('button', { type: 'button', className: 'dsh-diagram-view-gallery-button', onClick: downloadSvg, title: t('gallery.download') }, t('gallery.download')),
-          single ? null : createElement('button', { type: 'button', className: 'dsh-diagram-view-gallery-button', 'aria-label': t('gallery.copyAll'), title: t('gallery.copyAll'), onClick: () => {
-            const text = items.map(item => '### ' + (item.title ?? '') + ' [' + (item.kind ?? '') + ']\n' + (item.code ?? '')).join('\n\n')
-            if (navigator.clipboard !== undefined && typeof navigator.clipboard.writeText === 'function') {
-              navigator.clipboard.writeText(text).then(() => { setCopyNote('copied') }, () => { setCopyNote('failed') })
-            } else { setCopyNote('failed') }
-          } }, '⧉*'),
+          createElement('button', { type: 'button', className: 'dsh-diagram-view-gallery-button', onClick: copySource, title: t('gallery.copySource') + ' (Alt+C)' }, t('gallery.copySource')),
+          createElement('button', { type: 'button', className: 'dsh-diagram-view-gallery-button', 'aria-label': t('gallery.copyImage'), title: t('gallery.copyImage') + ' (Ctrl+C)', onClick: copyImageActive }, '🖼'),
+          createElement('span', { className: 'dsh-diagram-view-gallery-export', ref: exportMenuRef },
+            createElement('button', {
+              type: 'button',
+              className: 'dsh-diagram-view-gallery-button',
+              'aria-label': t('gallery.export.menu'),
+              title: t('gallery.export.menu') + ' (Ctrl+D)',
+              'data-open': exportMenuOpen === true ? 'true' : 'false',
+              onClick: () => { setExportMenuOpen(prev => !prev) },
+            }, '⤓ ' + t('gallery.export.menu')),
+            exportMenuOpen === true ? createElement('div', { className: 'dsh-diagram-view-gallery-export-menu', role: 'menu' },
+              createElement('button', { type: 'button', role: 'menuitem', onClick: () => { exportActive('svg') } }, t('gallery.export.svg')),
+              createElement('button', { type: 'button', role: 'menuitem', onClick: () => { exportActive('light') } }, t('gallery.export.pngLight')),
+              createElement('button', { type: 'button', role: 'menuitem', onClick: () => { exportActive('dark') } }, t('gallery.export.pngDark')),
+              createElement('button', { type: 'button', role: 'menuitem', onClick: () => { exportActive('transparent') } }, t('gallery.export.pngTransparent')),
+            ) : null,
+          ),
           single ? null : createElement('button', { type: 'button', className: 'dsh-diagram-view-gallery-button', 'aria-label': t('gallery.downloadAll'), title: t('gallery.downloadAll'), onClick: () => {
             items.forEach((item, index) => {
               if (typeof item.svg === 'string' && item.svg.startsWith('<svg')) {
