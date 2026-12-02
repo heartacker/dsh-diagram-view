@@ -1,5 +1,12 @@
 # @heartacker/dsh-diagram-view
 
+[![DSH 插件](https://img.shields.io/badge/DSH-插件-6f42c1)](https://github.com/heartacker/dsh-diagram-view)
+[![npm](https://img.shields.io/npm/v/@heartacker/dsh-diagram-view?logo=npm)](https://www.npmjs.com/package/@heartacker/dsh-diagram-view)
+[![downloads](https://img.shields.io/npm/dt/@heartacker/dsh-diagram-view)](https://www.npmjs.com/package/@heartacker/dsh-diagram-view)
+[![stars](https://img.shields.io/github/stars/heartacker/dsh-diagram-view?logo=github)](https://github.com/heartacker/dsh-diagram-view/stargazers)
+[![last commit](https://img.shields.io/github/last-commit/heartacker/dsh-diagram-view)](https://github.com/heartacker/dsh-diagram-view/commits)
+[![license](https://img.shields.io/npm/l/@heartacker/dsh-diagram-view)](./LICENSE)
+
 为 DeepSeek Harness 带来一个**会话级全屏图表画廊**：聊天与 `.md` 预览里的每一张 mermaid、echarts、Graphviz、思维导图、乐谱、分子式、PlantUML、数学公式 —— **连同聊天里的图片** —— 全部汇入同一本相册，一键翻页、缩放、复制、导出、分享。渲染层支撑 11 种围栏与 GitHub alert / `$$` 数学块语法。原名 `dsh-mermaid-view`，因早已不止 mermaid 而更名。
 
 > [!TIP]
@@ -260,6 +267,17 @@ DiagramPlugin o-- Gallery
 ## 安装
 
 需要较新的 DSH（含 `conversation.view` / `conversation.chat.message.images` 等槽位；0.2.x 系列）。
+
+> [!TIP]
+> **懒人一键装**：把下面代码块整段复制、粘贴给你的 DSH AI 助手，它会帮你装好 👇
+
+```text
+为我的 DeepSeek Harness 安装插件 @heartacker/dsh-diagram-view ——
+会话级全屏图表画廊：聊天与 .md 预览里的 mermaid / echarts / Graphviz / 思维导图 / 乐谱 / 分子式 / PlantUML / 数学公式，连同聊天图片全部汇入同一本相册，一键翻页、缩放、复制、导出、分享单文件 HTML 相册。
+GitHub 仓库：https://github.com/heartacker/dsh-diagram-view
+npm 包：@heartacker/dsh-diagram-view
+请执行：install_bundle @heartacker/dsh-diagram-view
+```
 
 **方式一：GitHub 直装**（让 agent 执行，或用 plugin_manager）：
 
