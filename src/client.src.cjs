@@ -1106,59 +1106,6 @@ const galleryActions = {
       itemCount: items.length,
       itemIds: items.map(item => item.id).join(','),
     })
-    // Deferred DOM snapshot: what the overlay actually rendered 350ms later.
-    window.setTimeout(() => {
-      try {
-        const root = document.querySelector('.dsh-diagram-view-gallery')
-        if (root === null) { noteGallery('snapshot', { note: 'overlay-not-in-dom' }); return }
-        const canvas = root.querySelector('.dsh-diagram-view-gallery-canvas')
-        const style = getComputedStyle(root)
-        const canvasHtml = canvas === null ? '' : canvas.innerHTML
-        noteGallery('snapshot', {
-          title: root.querySelector('.dsh-diagram-view-gallery-title')?.textContent ?? null,
-          counter: root.querySelector('.dsh-diagram-view-gallery-counter')?.textContent ?? null,
-          rootPosition: style.position,
-          rootZIndex: style.zIndex,
-          rootRect: (() => { const r = root.getBoundingClientRect(); return Math.round(r.width) + 'x' + Math.round(r.height) + '@' + Math.round(r.left) + ',' + Math.round(r.top) })(),
-          rootAncestors: (() => {
-            const chain = []
-            let node = root.parentElement
-            while (node !== null && node !== document.documentElement && chain.length < 14) {
-              const cs = getComputedStyle(node)
-              const interesting = [
-                cs.transform !== 'none' ? 'transform' : null,
-                cs.zoom !== undefined && cs.zoom !== '' && cs.zoom !== '1' ? 'zoom=' + cs.zoom : null,
-                cs.filter !== 'none' ? 'filter' : null,
-                cs.position !== 'static' ? 'pos=' + cs.position : null,
-                cs.zIndex !== 'auto' ? 'z=' + cs.zIndex : null,
-              ].filter(Boolean).join('|')
-              chain.push(node.tagName.toLowerCase() + '.' + String(node.className).split(' ').slice(0, 2).join('.') + (interesting === '' ? '' : '{' + interesting + '}'))
-              node = node.parentElement
-            }
-            return chain.join(' < ')
-          })(),
-          canvasRect: canvas === null ? null : (() => { const r = canvas.getBoundingClientRect(); return Math.round(r.width) + 'x' + Math.round(r.height) })(),
-          canvasIsMermaid: /flowchart|sequenceDiagram|edgePath/.test(canvasHtml),
-          canvasIsEchartsProbe: canvasHtml.includes('探针'),
-          thumbRects: [...root.querySelectorAll('.dsh-diagram-view-gallery-thumb')]
-            .map(thumb => { const r = thumb.getBoundingClientRect(); return Math.round(r.width) + 'x' + Math.round(r.height) }).join(','),
-          activeThumbIndex: [...root.querySelectorAll('.dsh-diagram-view-gallery-thumb')]
-            .findIndex(thumb => thumb.getAttribute('data-active') === 'true'),
-          probeSvgs: [...document.querySelectorAll('svg')]
-            .filter(svg => svg.textContent.includes('探针'))
-            .map(svg => {
-              const r = svg.getBoundingClientRect()
-              const cs = getComputedStyle(svg.parentElement)
-              return (root.contains(svg) ? 'in-gallery' : 'outside')
-                + ' ' + Math.round(r.width) + 'x' + Math.round(r.height) + '@' + Math.round(r.left) + ',' + Math.round(r.top)
-                + ' parent-pos=' + cs.position + ' parent-z=' + cs.zIndex
-            })
-            .slice(0, 6),
-        })
-      } catch (error) {
-        noteGallery('snapshot', { error: String(error) })
-      }
-    }, 350)
   },
   /** Move the overlay highlight, dropping the stale diagram it leaves. */
   navigate(id) {
@@ -3181,16 +3128,36 @@ window.__ModuleLoader__.load({
         const stage = stageRef.current
         if (canvas === null || stage === null) return undefined
         const svg = canvas.querySelector('svg')
-        if (svg === null) return undefined
-        const { width, height } = svgNaturalSize(svg)
-        svg.setAttribute('width', String(width))
-        svg.setAttribute('height', String(height))
-        // Library-injected caps (mermaid's inline max-width) would fight the
-        // natural-size base; the transform owns all scaling here.
-        svg.style.maxWidth = 'none'
-        naturalRef.current = { width, height }
-        setView({ base: fitScaleFor(width, height, stage), zoom: 1, x: 0, y: 0 })
-        return undefined
+        if (svg !== null) {
+          const { width, height } = svgNaturalSize(svg)
+          svg.setAttribute('width', String(width))
+          svg.setAttribute('height', String(height))
+          // Library-injected caps (mermaid's inline max-width) would fight the
+          // natural-size base; the transform owns all scaling here.
+          svg.style.maxWidth = 'none'
+          naturalRef.current = { width, height }
+          setView({ base: fitScaleFor(width, height, stage), zoom: 1, x: 0, y: 0 })
+          return undefined
+        }
+        const img = canvas.querySelector('img')
+        if (img === null) {
+          setView({ base: 1, zoom: 1, x: 0, y: 0 })
+          return undefined
+        }
+        const fitImg = () => {
+          const width = img.naturalWidth || 800
+          const height = img.naturalHeight || 600
+          img.style.maxWidth = 'none'
+          naturalRef.current = { width, height }
+          setView({ base: fitScaleFor(width, height, stage), zoom: 1, x: 0, y: 0 })
+        }
+        if (img.complete && img.naturalWidth > 0) {
+          fitImg()
+          return undefined
+        }
+        setView({ base: 1, zoom: 1, x: 0, y: 0 })
+        img.addEventListener('load', fitImg)
+        return () => { img.removeEventListener('load', fitImg) }
       }, [active === null ? '' : active.id])
 
       // A resized window refits the current diagram.
@@ -3832,7 +3799,6 @@ window.__ModuleLoader__.load({
                     activeThumbIndex: thumbs.findIndex(thumb => thumb.getAttribute('data-active') === 'true'),
                     canvasSvgCount: canvas === null ? 0 : canvas.querySelectorAll('svg').length,
                     canvasHtmlLength: canvasHtml.length,
-                    canvasHasEchartsTitle: canvasHtml.includes('预览渲染覆盖'),
                     canvasHasMermaidClass: /flowchart|sequenceDiagram|cluster|edgePath/.test(canvasHtml),
                     stageSvg: stageSvg === null ? null : {
                       widthAttr: stageSvg.getAttribute('width'),
