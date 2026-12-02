@@ -50,7 +50,7 @@ function vizFor() {
 const NS = 'diagram-view'
 
 /** Version reported by the diagnostics provider. */
-const PLUGIN_VERSION = '1.15.3'
+const PLUGIN_VERSION = '1.15.4'
 
 /** Slot-layer ids; fresh ids add layers beside Chat's math and diff layers. */
 const MERMAID_LAYER_ID = '@heartacker/dsh-diagram-view/fence/mermaid'
@@ -2689,9 +2689,19 @@ window.__ModuleLoader__.load({
     /**
      * Rewrite remote markdown images (![alt](https://...)) into dsh-image
      * fences before the markdown renders, so network pictures load only on
-     * request. A fence state machine skips image syntax inside code fences;
+     * request. Trusted read-only badge and GitHub image hosts stay inline —
+     * README badges should look the same as on GitHub, with no click per
+     * badge. A fence state machine skips image syntax inside code fences;
      * relative and resource-path images are untouched.
      */
+    const TRUSTED_IMAGE_HOST = /(?:^|\.)(?:shields\.io|badge\.fury\.io|badges\.gitter\.im|githubusercontent\.com|github\.io|github\.com|gitlab\.com)$/i
+    function isTrustedImageUrl(url) {
+      try {
+        return TRUSTED_IMAGE_HOST.test(new URL(url, 'https://localhost').hostname)
+      } catch {
+        return false
+      }
+    }
     function remoteImagesToFences(source) {
       if (typeof source !== 'string' || !/!\[[^\]]*\]\(https?:/.test(source)) return source
       const lines = source.split('\n')
@@ -2708,7 +2718,9 @@ window.__ModuleLoader__.load({
           continue
         }
         out.push(line.replace(/!\[([^\]]*)\]\((https?:\/\/[^)\s]+)(?:\s+"[^"]*")?\)/g,
-          (all, alt, url) => '```dsh-image\n' + url + '\n' + alt.replace(/\n/g, ' ') + '\n```'))
+          (all, alt, url) => isTrustedImageUrl(url) === true
+            ? all
+            : '```dsh-image\n' + url + '\n' + alt.replace(/\n/g, ' ') + '\n```'))
       }
       return out.join('\n')
     }
@@ -2832,13 +2844,16 @@ window.__ModuleLoader__.load({
         const alt = lines.slice(1).join('\n').trim()
         return url.startsWith('http') ? { url, alt } : null
       }, [code])
-      const [loaded, setLoaded] = useState(false)
+      // Trusted badge/GitHub hosts load on sight — README badges should not
+      // demand a click per pixel; everything else stays opt-in.
+      const trusted = parsed !== null && isTrustedImageUrl(parsed.url)
+      const [loaded, setLoaded] = useState(trusted)
       const [failed, setFailed] = useState(false)
       const [sourceView, setSourceView] = useState(false)
       const [copyNote, copySource] = useCopyNote()
       const slot = useDiagramSlot()
 
-      useEffect(() => { setLoaded(false); setFailed(false) }, [parsed])
+      useEffect(() => { setLoaded(isTrustedImageUrl(parsed?.url)); setFailed(false) }, [parsed])
 
       const gallerySvg = parsed !== null && loaded === true && failed !== true
         ? '<img alt="" loading="lazy" src="' + parsed.url + '">'

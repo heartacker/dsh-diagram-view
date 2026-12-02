@@ -4,10 +4,19 @@
 
 ## [1.15.4] — 2026-12-02
 
+### 新增
+
+- **可信图源白名单**：shields.io / badge.fury.io / badges.gitter.im / GitHub 系图床（githubusercontent.com / github.io / github.com / gitlab.com）的远程图片在 `.md` 预览中**直接内联渲染**，不再转写为点击加载占位卡 —— README 徽章与 GitHub 观感一致，且 `![]()` 标准写法两边通用。未知域仍保持默认不加载（点击发起）。
+- 手写 `dsh-image` 围栏指向可信域时同样自动加载。
+
 ### 文档
 
 - README 头部新增 shields 徽章行：DSH 插件 / npm 版本 / 下载量 / GitHub stars / last commit / license；
 - 「安装」节新增**懒人一键装**：整段复制 text 围栏发给 DSH AI 助手即可代装（含 GitHub 仓库、npm 包名与 `install_bundle` 命令）。
+
+### 说明
+
+- npm 徽章显示 "package not found or too new" 是 shields.io 的数据延迟（包刚发布），稍后自动恢复。
 
 ## [1.15.3] — 2026-12-02
 
