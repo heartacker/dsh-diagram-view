@@ -2,6 +2,12 @@
 
 本文件记录 @heartacker/dsh-diagram-view 的全部版本。格式参照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [SemVer](https://semver.org/lang/zh-CN/)。
 
+## [1.15.5] — 2026-12-02
+
+### 修复
+
+- **徽章横排**：GitHub 把连续的徽章图片行合成一个段落（一行横排），宿主 markdown 却把软换行当硬换行 —— 同一份 README 在预览里每个徽章掉一行。预览预处理新增 `joinBadgeRows`：**连续的可信图源徽章行合并为一行**再渲染，与 GitHub 观感一致；不可信图源的行保持原样（各自占位卡）。
+
 ## [1.15.4] — 2026-12-02
 
 ### 新增

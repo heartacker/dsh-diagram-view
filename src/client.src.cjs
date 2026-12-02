@@ -50,7 +50,7 @@ function vizFor() {
 const NS = 'diagram-view'
 
 /** Version reported by the diagnostics provider. */
-const PLUGIN_VERSION = '1.15.4'
+const PLUGIN_VERSION = '1.15.5'
 
 /** Slot-layer ids; fresh ids add layers beside Chat's math and diff layers. */
 const MERMAID_LAYER_ID = '@heartacker/dsh-diagram-view/fence/mermaid'
@@ -2732,6 +2732,59 @@ window.__ModuleLoader__.load({
      * fences, single-dollar inline math is untouched, and an unterminated $$
      * block (still streaming) is flushed back unchanged.
      */
+    /**
+     * Whether one line is nothing but trusted-host markdown images (bare or
+     * link-wrapped) — a README badge row member.
+     */
+    function isBadgeRowLine(line) {
+      const stripped = line.trim()
+      if (stripped === '') return false
+      const image = /(?:\[!\[[^\]]*\]\((https?:\/\/[^)\s]+)(?:\s+"[^"]*")?\)\]\([^)]*\)|!\[[^\]]*\]\((https?:\/\/[^)\s]+)(?:\s+"[^"]*")?\))/g
+      let consumed = 0
+      let match
+      while ((match = image.exec(stripped)) !== null) {
+        if (isTrustedImageUrl(match[1] ?? match[2]) !== true) return false
+        consumed += match[0].length
+      }
+      return consumed > 0 && consumed === stripped.length
+    }
+
+    /**
+     * GitHub renders consecutive badge-image lines as one flowing row; chat
+     * markdown turns every soft break into a hard break, so the same README
+     * shows one badge per line. Runs of trusted-image lines are joined back
+     * into a single line before the markdown renders. Untrusted lines are
+     * left alone — each still becomes its own opt-in placeholder card.
+     */
+    function joinBadgeRows(source) {
+      if (typeof source !== 'string' || !/!\[[^\]]*\]\(https?:/.test(source)) return source
+      const lines = source.split('\n')
+      const out = []
+      let run = []
+      let inCodeFence = false
+      const flush = () => {
+        if (run.length >= 2) out.push(run.join(' '))
+        else out.push(...run)
+        run = []
+      }
+      for (const line of lines) {
+        if (/^[ \t]*(```|~~~)/.test(line)) {
+          flush()
+          inCodeFence = !inCodeFence
+          out.push(line)
+          continue
+        }
+        if (inCodeFence === true || isBadgeRowLine(line) === false) {
+          flush()
+          out.push(line)
+          continue
+        }
+        run.push(line.trim())
+      }
+      flush()
+      return out.join('\n')
+    }
+
     function displayMathToFences(source) {
       if (typeof source !== 'string' || !source.includes('$$')) return source
       const lines = source.split('\n')
@@ -2993,7 +3046,7 @@ window.__ModuleLoader__.load({
       }, [primitives, labels, sessionId, t, schemeSource])
       const text = content !== null && typeof content === 'object' && content.kind === 'text' ? content.text : ''
       const split = useMemo(() => splitFrontmatter(text), [text])
-      const body = useMemo(() => displayMathToFences(githubAlertsToFences(remoteImagesToFences(split === undefined ? text : split.body))), [split, text])
+      const body = useMemo(() => displayMathToFences(githubAlertsToFences(remoteImagesToFences(joinBadgeRows(split === undefined ? text : split.body)))), [split, text])
       if (primitives === null) {
         return documentFallback(text, t('document.unavailable') + (primitivesError === undefined ? '' : ' — ' + primitivesError), t)
       }
