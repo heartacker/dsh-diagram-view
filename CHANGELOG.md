@@ -2,6 +2,12 @@
 
 本文件记录 @heartacker/dsh-diagram-view 的全部版本。格式参照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [SemVer](https://semver.org/lang/zh-CN/)。
 
+## [1.15.7] — 2026-12-03
+
+### 修复
+
+- **图片条目复制失败**：聊天图片、预览图片、dsh-image、PlantUML 这类条目的快照是 `<img src>` 包装而非 `<svg>`，塞进 SVG 栅格化管线必然失败。新增**图片专用管线**：`fetch` 取字节（data: / blob: / 同源 / 带 CORS 的远程都通）→ `createImageBitmap` 解码 → canvas 合成（无污染）→ PNG；已是 PNG 且无需底色时直接复用字节。无 CORS 的远程图按浏览器安全模型无法复制，自动降级为下载。复制（Ctrl+C / 🖼）与导出菜单（PNG 三档）统一走路由。
+
 ## [1.15.6] — 2026-12-03
 
 ### 新增

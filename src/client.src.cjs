@@ -50,7 +50,7 @@ function vizFor() {
 const NS = 'diagram-view'
 
 /** Version reported by the diagnostics provider. */
-const PLUGIN_VERSION = '1.15.6'
+const PLUGIN_VERSION = '1.15.7'
 
 /** Slot-layer ids; fresh ids add layers beside Chat's math and diff layers. */
 const MERMAID_LAYER_ID = 'dsh-diagram-view/fence/mermaid'
@@ -905,6 +905,52 @@ async function copyPngViaExecCommand(pngBlob) {
 }
 
 /**
+ * Rasterize one image-kind gallery snapshot — an <img> wrapper, not SVG —
+ * into a PNG blob. The bytes are fetched first (data:, blob:, same-origin
+ * and CORS-enabled remotes all pass), then decoded through
+ * createImageBitmap, so the canvas never taints. Non-CORS remote pictures
+ * cannot be copied from a page at all; those degrade to the download path.
+ */
+async function rasterizeImageTagToPng(imgHtml, background) {
+  const src = (/<img\b[^>]*\ssrc="([^"]*)"/i.exec(imgHtml)?.[1] ?? '')
+    .replace(/&amp;/g, '&')
+    .replace(/&quot;/g, '"')
+  if (src === '') throw new Error('image snapshot has no src')
+  const response = await fetch(src)
+  if (response.ok !== true) throw new Error('image fetch failed: ' + response.status)
+  const blob = await response.blob()
+  if ((blob.type ?? '') === 'image/png' && (background === null || background === 'transparent')) {
+    return blob
+  }
+  if (typeof createImageBitmap !== 'function') throw new Error('createImageBitmap unavailable')
+  const bitmap = await createImageBitmap(blob)
+  const canvas = document.createElement('canvas')
+  canvas.width = bitmap.width
+  canvas.height = bitmap.height
+  const context = canvas.getContext('2d')
+  if (context === null) throw new Error('canvas 2d context unavailable')
+  if (background !== null && background !== 'transparent') {
+    context.fillStyle = background
+    context.fillRect(0, 0, canvas.width, canvas.height)
+  }
+  context.drawImage(bitmap, 0, 0)
+  if (typeof bitmap.close === 'function') bitmap.close()
+  return await new Promise((resolve, reject) => {
+    canvas.toBlob(result => {
+      if (result !== null) resolve(result)
+      else reject(new Error('canvas toBlob failed'))
+    }, 'image/png')
+  })
+}
+
+/** Rasterize any gallery snapshot — SVG diagrams and image wrappers alike. */
+function rasterizeSnapshotToPng(svg, options) {
+  return svg.startsWith('<img')
+    ? rasterizeImageTagToPng(svg, options === undefined ? null : options.background)
+    : rasterizeSvgToPng(svg, options)
+}
+
+/**
  * Copy one diagram SVG to the clipboard as a PNG image, AionUi's three-tier
  * ladder: the async clipboard API (blob Promise inside the ClipboardItem so
  * write() fires inside the click's activation window), then the settled
@@ -920,7 +966,7 @@ async function copySvgImageToClipboard(svg, background) {
   const canWrite = typeof ClipboardItem === 'function'
     && typeof navigator === 'object' && navigator !== null && navigator.clipboard !== undefined
     && typeof navigator.clipboard.write === 'function'
-  const raster = rasterizeSvgToPng(svg, { background })
+  const raster = rasterizeSnapshotToPng(svg, { background })
   if (canWrite) {
     try {
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': raster })])
@@ -3494,7 +3540,7 @@ window.__ModuleLoader__.load({
         setExportMenuOpen(false)
         if (format === 'svg') { downloadSvg(); return }
         const background = format === 'transparent' ? 'transparent' : format === 'dark' ? '#1d2129' : '#ffffff'
-        rasterizeSvgToPng(svgForDownload(), { background })
+        rasterizeSnapshotToPng(svgForDownload(), { background })
           .then(blob => {
             const url = URL.createObjectURL(blob)
             const anchor = document.createElement('a')
