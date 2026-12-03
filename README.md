@@ -1,6 +1,7 @@
 # dsh-diagram-view
 
 [![npm version](https://img.shields.io/npm/v/dsh-diagram-view?logo=npm)](https://www.npmjs.com/package/dsh-diagram-view)
+[![GitHub stars](https://img.shields.io/github/stars/heartacker/dsh-diagram-view?logo=github)](https://github.com/heartacker/dsh-diagram-view/stargazers)
 [![license](https://img.shields.io/badge/license-MIT-blue)](./LICENSE)
 [![CI](https://github.com/heartacker/dsh-diagram-view/actions/workflows/ci.yml/badge.svg)](https://github.com/heartacker/dsh-diagram-view/actions/workflows/ci.yml)
 [![DeepSeek Harness](https://img.shields.io/badge/DeepSeek%20Harness-Plugin-6f42c1)](https://github.com/heartacker/dsh-diagram-view)
