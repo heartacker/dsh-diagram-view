@@ -50,7 +50,7 @@ function vizFor() {
 const NS = 'diagram-view'
 
 /** Version reported by the diagnostics provider. */
-const PLUGIN_VERSION = '1.15.7'
+const PLUGIN_VERSION = '1.15.8'
 
 /** Slot-layer ids; fresh ids add layers beside Chat's math and diff layers. */
 const MERMAID_LAYER_ID = 'dsh-diagram-view/fence/mermaid'
@@ -1300,7 +1300,7 @@ const LAYER_CSS = `
 }
 .dsh-diagram-view-gallery-edge-prev{left:14px}
 .dsh-diagram-view-gallery-edge-next{right:14px}
-.dsh-diagram-view-gallery-canvas{width:max-content;transform-origin:center center}
+.dsh-diagram-view-gallery-canvas{width:max-content;transform-origin:center center;cursor:grab}
 .dsh-diagram-view-gallery-canvas svg{display:block}
 .dsh-diagram-view-gallery-canvas[data-panning="true"]{cursor:grabbing}
 .dsh-diagram-view-gallery-footer{display:flex;flex-direction:column;align-items:center;gap:8px;padding:8px 14px 16px}
@@ -3353,9 +3353,12 @@ window.__ModuleLoader__.load({
           suppressClickRef.current = true
           return
         }
-        // Both buttons pan while the diagram overflows; a plain right-click
-        // without movement keeps the native context menu.
-        if (contentOverflows()) {
+        // Both buttons pan at any zoom — dragging moves the picture even
+        // while it fits, matching what a hand expects; a plain right-click
+        // without movement keeps the native context menu. Only a touch
+        // finger on a fitting diagram still tracks a paging swipe.
+        const touchSwipe = event.pointerType === 'touch' && contentOverflows() !== true
+        if (touchSwipe !== true) {
           event.preventDefault()
           try { event.currentTarget.setPointerCapture(event.pointerId) } catch { /* ignore */ }
           setPanning(true)
@@ -3371,16 +3374,12 @@ window.__ModuleLoader__.load({
           }
           return
         }
-        // A fitting diagram on a touch screen tracks a swipe instead: the
-        // horizontal verdict lands when the finger lifts.
-        if (event.pointerType === 'touch') {
-          dragRef.current = {
-            mode: 'swipe',
-            pointerId: event.pointerId,
-            startX: event.clientX,
-            startY: event.clientY,
-            moved: false,
-          }
+        dragRef.current = {
+          mode: 'swipe',
+          pointerId: event.pointerId,
+          startX: event.clientX,
+          startY: event.clientY,
+          moved: false,
         }
       }
       const onStagePointerMove = event => {
@@ -3426,6 +3425,13 @@ window.__ModuleLoader__.load({
         if (drag === null || (event !== undefined && drag.pointerId !== event.pointerId)) return
         dragRef.current = null
         setPanning(false)
+        if (drag.moved === true) {
+          // Swallow the click that follows this drag, then clear the flag:
+          // the browser dispatches click before any timer runs, but a drag
+          // that ends without a click (a right-drag, say) must not leave the
+          // flag stuck and eat the NEXT real click.
+          window.setTimeout(() => { suppressClickRef.current = false }, 0)
+        }
         if (drag.mode === 'swipe') {
           const endX = event !== undefined ? event.clientX : drag.startX
           const endY = event !== undefined ? event.clientY : drag.startY
