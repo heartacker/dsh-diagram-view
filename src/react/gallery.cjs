@@ -290,6 +290,13 @@ module.exports = function initGallery(deps) {
         if (event.button === 3) { event.preventDefault(); goTo(activeIndex - 1) }
         else if (event.button === 4) { event.preventDefault(); goTo(activeIndex + 1) }
       }
+      // The browser's side-button history navigation is the default action
+      // of the release, not the press: a preventDefault on pointerdown alone
+      // does not stop Chromium from leaving the page. Swallow the release
+      // and the auxclick as well, so paging never navigates history.
+      const onRootSideButtonRelease = event => {
+        if (event.button === 3 || event.button === 4) event.preventDefault()
+      }
       // Windows Chromium moves keyboard focus to the app menu bar when a
       // bare Alt lifts — a keydown preventDefault cannot stop it. Swallowing
       // the Alt keyup keeps the gallery holding the keyboard after Alt+C.
@@ -429,6 +436,8 @@ module.exports = function initGallery(deps) {
         tabIndex: -1,
         'data-immersive': immersive === true ? 'true' : 'false',
         onPointerDown: onRootPointerDown,
+        onPointerUp: onRootSideButtonRelease,
+        onAuxClick: onRootSideButtonRelease,
         onKeyDown: onRootKeyDown,
         onKeyUp: onRootKeyUp,
       },

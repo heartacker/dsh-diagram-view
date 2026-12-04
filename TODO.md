@@ -21,6 +21,12 @@
 
 ## 远期 / 大件
 
+- [ ] **markmap 1.x 迁移**（调查于 2026-12-04，npm 实查）：0.18.13 已弃用，官方指引 <https://markmap.js.org/docs/migration>。
+  包映射：`markmap-lib` → `@markmap/parse`，`markmap-view` → `@markmap/view`（1.1.2，依赖 d3-zoom/selection、flatbush、lowlight、hast 栈、@markmap/core、@markmap/render）。
+  代码映射（MarkmapFenceLayer）：
+  `const { root } = new lib.Transformer().transform(code)` → `const { root } = parse(code)`；
+  `view.Markmap.create(svg, { autoFit: true }, root)` → `Markmap.create(svg, root)`（确认默认 fit 行为）。
+  **风险（升级动机与代价并存）**：1.x 是 clean break —— 段落/代码块/表格降级为节点 notes、原始 HTML 被丢弃（仅保留 magic 注释与单个 `<img>`）、数学改用 MathJax。现有导图渲染结果会变化，迁移须配 E2E 截图对照单独发版，不与其他改动混提。
 - [ ] **kroki.io 兜底**：excalidraw、d2、tikz、pikchr 等几十种格式，走 opt-in 点击加载（复用 plantuml 模式）。
 - [ ] **Vega-Lite**（`​```vegalite`）：声明式 JSON 图表语法，~3MB，echarts 已覆盖大半场景。
 - [ ] **Excalidraw JSON**（`​```excalidraw`）：手绘风白板场景，体积大、源码不好手写。
@@ -28,6 +34,7 @@
 
 ## 已知限制（不打算修 / 依赖宿主）
 
+- **产物体积（决策记录，2026-12-04）**：`client.js` 10.7 MB（gzip 3.2 MB），mermaid + echarts 约占 9 MB。DSH 插件的 client 形态是**单文件 IIFE**（`window.__ModuleLoader__.load`），不支持多文件 bundle，无法按需分包 vendor。可选路线：(a) 维持现状——离线可用、无供应链信任问题（当前决策）；(b) CDN 懒加载模式（首次渲染对应图型时从 jsdelivr 拉 vendor）——体积换网络依赖与信任链，需产品决策；(c) lite 构建（去 mermaid/echarts）——同一插件 id 只能有一个 client，需宿主支持或另发包。宿主支持多文件 bundle 之前维持 (a)。
 - 聊天消息里的远程 `<img>` 无法在首次请求前拦截（宿主 markdown 管线渲染，DOM 层来不及）；`.md` 预览已通过 `dsh-image` 占位卡解决。
 - 聊天 markdown 文本层不开放：GitHub alert 靠 DOM 适配器（v1.10.1），行内公式 / 行内图同理无法文本预处理。
 - `​```callout` 正文是纯文本（不支持嵌套 markdown 渲染）。

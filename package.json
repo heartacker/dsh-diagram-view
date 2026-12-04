@@ -62,7 +62,8 @@
   "scripts": {
     "build": "node build/build.mjs",
     "check": "node build/check.mjs",
-    "test": "node build/parse-check.mjs && node build/tests/smoke.mjs && node build/tests/render-test.mjs && node build/tests/gallery-test.mjs"
+    "test": "node build/parse-check.mjs && node build/tests/smoke.mjs && node build/tests/render-test.mjs && node build/tests/gallery-test.mjs",
+    "test:e2e": "node build/tests/e2e-gallery.mjs"
   },
   "dsh": {
     "bundle": { "patch": "./cordis.patch.yml" },

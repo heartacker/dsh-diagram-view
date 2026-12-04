@@ -41,3 +41,10 @@ jobs:
 
       - name: Test (parse-check + smoke + render + gallery)
         run: npm test
+
+      - name: Install Playwright browser
+        run: pnpm exec playwright install chromium --with-deps
+        working-directory: build
+
+      - name: E2E in real Chromium (smiles rendering, side buttons, wheel zoom)
+        run: npm run test:e2e

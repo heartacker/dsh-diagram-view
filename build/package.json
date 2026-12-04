@@ -17,5 +17,8 @@
     "react-dom": "^18.3.1",
     "smiles-drawer": "^2.4.2",
     "wavedrom": "^3.8.0"
+  },
+  "devDependencies": {
+    "playwright": "^1.65.2"
   }
 }
