@@ -16,6 +16,44 @@
 | ![微信收款码 · 给 AI 买 token](docs/sponsor-wechat.png) | ![支付宝收款码 · 请作者喝咖啡](docs/sponsor-alipay.png) |
 | 微信扫一扫 | 支付宝扫一扫 |
 
+## 安装
+
+需要较新的 DSH（含 `conversation.view` / `conversation.chat.message.images` 等槽位；0.2.x 系列）。
+
+### 方式一：CLI 一键安装（推荐）
+
+```bash
+dsh plugin --profile web add dsh-diagram-view
+```
+
+### 方式二：复制给 AI 助手安装
+
+> [!TIP]
+> **懒人一键装**：把下面代码块整段复制、粘贴给你的 DSH AI 助手，它会帮你装好 👇
+
+```text
+为我的 DeepSeek Harness 安装插件 dsh-diagram-view ——
+会话级全屏图表画廊：聊天与 .md 预览里的 mermaid / echarts / Graphviz / 思维导图 / 乐谱 / 分子式 / PlantUML / 数学公式，连同聊天图片全部汇入同一本相册，一键翻页、缩放、复制、导出、分享单文件 HTML 相册。
+GitHub 仓库：https://github.com/heartacker/dsh-diagram-view
+npm 包：dsh-diagram-view
+请执行：dsh plugin --profile web add dsh-diagram-view
+```
+
+### 其他安装方式
+
+- **GitHub 直装**（`client.js` 构建产物随仓库分发，git 安装无需本地构建）：
+
+  ```text
+  install_bundle  github:heartacker/dsh-diagram-view
+  ```
+
+- **本地路径**（clone 后）：
+
+  ```bash
+  git clone https://github.com/heartacker/dsh-diagram-view.git
+  # 然后执行：install_bundle <clone 的路径>
+  ```
+
 ## 效果预览
 
 | 全屏画廊（翻页 · 缩放 · 复制 · 导出） | 聊天卡片 + `.md` 实时预览 |
@@ -269,44 +307,6 @@ DiagramPlugin o-- Gallery
 
 注册只读 provider `diagram-view-diagnostics`，`state` 方法返回：插件世代、React/基础组件探测、图库条目与 48 条事件环日志、画廊打开时的 DOM 排序/印章/快照探针。
 
-## 安装
-
-需要较新的 DSH（含 `conversation.view` / `conversation.chat.message.images` 等槽位；0.2.x 系列）。
-
-### 方式一：CLI 一键安装（推荐）
-
-```bash
-dsh plugin --profile web add dsh-diagram-view
-```
-
-### 方式二：复制给 AI 助手安装
-
-> [!TIP]
-> **懒人一键装**：把下面代码块整段复制、粘贴给你的 DSH AI 助手，它会帮你装好 👇
-
-```text
-为我的 DeepSeek Harness 安装插件 dsh-diagram-view ——
-会话级全屏图表画廊：聊天与 .md 预览里的 mermaid / echarts / Graphviz / 思维导图 / 乐谱 / 分子式 / PlantUML / 数学公式，连同聊天图片全部汇入同一本相册，一键翻页、缩放、复制、导出、分享单文件 HTML 相册。
-GitHub 仓库：https://github.com/heartacker/dsh-diagram-view
-npm 包：dsh-diagram-view
-请执行：dsh plugin --profile web add dsh-diagram-view
-```
-
-### 其他安装方式
-
-- **GitHub 直装**（`client.js` 构建产物随仓库分发，git 安装无需本地构建）：
-
-  ```text
-  install_bundle  github:heartacker/dsh-diagram-view
-  ```
-
-- **本地路径**（clone 后）：
-
-  ```bash
-  git clone https://github.com/heartacker/dsh-diagram-view.git
-  # 然后执行：install_bundle <clone 的路径>
-  ```
-
 ## 从源码构建 / 测试
 
 ```bash
@@ -317,11 +317,11 @@ pnpm test           # 注册级 smoke + jsdom 渲染级 + 画廊交互级三套�
 
 源码在 `src/client.src.cjs`，构建脚本 `build/build.mjs`，测试 `build/tests/`。
 
+安装/升级到 DSH 桌面：先 `remove_bundle` 旧包，再 `install_bundle` 本目录（热升级即时生效，无需刷新页面）。
+
 ## 未实现的想法
 
 见 [TODO.md](TODO.md)。
-
-安装/升级到 DSH 桌面：先 `remove_bundle` 旧包，再 `install_bundle` 本目录（热升级即时生效，无需刷新页面）。
 
 ## 版本
 
