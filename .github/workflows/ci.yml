@@ -10,10 +10,34 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      # Build & test dependencies live in build/ (own package.json + pnpm
+      # lockfile), so a git install of the plugin never pulls dev-only
+      # vendors. CI installs exactly that lockfile.
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npm run check
-      - run: npm test
+          cache: pnpm
+          cache-dependency-path: build/pnpm-lock.yaml
+
+      - name: Install build & test dependencies
+        run: pnpm install --frozen-lockfile
+        working-directory: build
+
+      - name: Syntax check
+        run: npm run check
+
+      - name: Build bundle
+        run: npm run build
+
+      # The repo ships the built client.js; a fresh build from the committed
+      # source must reproduce it byte for byte, or the artifact is stale.
+      - name: Committed client.js must match a fresh build
+        run: git diff --exit-code -- client.js
+
+      - name: Test (parse-check + smoke + render + gallery)
+        run: npm test
