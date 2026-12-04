@@ -313,6 +313,7 @@ DiagramPlugin o-- Gallery
 pnpm install        # devDependencies: esbuild + 全部渲染库 + jsdom 测试环境
 pnpm run build      # 产出 client.js（IIFE，vendor 全内联，懒加载）
 pnpm test           # 注册级 smoke + jsdom 渲染级 + 画廊交互级三套测试
+pnpm run test:e2e   # 真浏览器 E2E（首次先 pnpm --dir build exec playwright install chromium）
 ```
 
 源码在 `src/client.src.cjs`，构建脚本 `build/build.mjs`，测试 `build/tests/`。

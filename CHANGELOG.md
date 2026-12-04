@@ -2,6 +2,24 @@
 
 本文件记录 @heartacker/dsh-diagram-view 的全部版本。格式参照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [SemVer](https://semver.org/lang/zh-CN/)。
 
+## [1.16.0] — 2026-12-04
+
+### 新增
+
+- **真浏览器 E2E 测试层**（Playwright + Chromium）：在宿主替身页面里加载构建产物 + React UMD，真实渲染 mermaid / echarts / smiles 并驱动画廊 —— 键盘翻页、CDP 鼠标侧键、真实尺寸舞台上的滚轮缩放、Esc 关闭。这些路径 jsdom 覆盖不到（无 canvas、无真实布局、无硬件事件管线）；`pnpm run test:e2e` 运行（首次需装一次浏览器），CI 在三套 jsdom 测试之后执行。
+- **CI 修复**：工作流改用 `build/pnpm-lock.yaml` 安装构建/测试依赖（此前第一步 `npm ci` 即因缺少根 lockfile 报 EUSAGE，全部 8 次运行均为 failure）；构建后新增**产物新鲜度校验** —— 提交的 `client.js` 必须与当前源码的全新构建逐字节一致，否则红测。
+
+### 修复
+
+- **SMILES 渲染完全失效**（1.12.0 起即坏，本次新 E2E 首跑即抓到）：smiles-drawer 2.4.2 的 CJS 产物是无模块导出的浏览器全局 IIFE，`require()` 拿到空对象，真实浏览器里每个 SMILES 围栏都报「SvgDrawer is not a constructor」。jsdom 本就画不出分子，三套 jsdom 测试对此全盲。vendor 加载器现在依次解包直接导出 / `.default` / `window.SmilesDrawer` 全局。
+- **侧键翻页仍触发浏览器后退导航**：此前只对按键 3/4 的 pointerdown preventDefault，而 Chromium 的历史导航是释放时的默认动作 —— 按后退侧键在画廊翻页的同时把整个应用导航走了。现在 pointerup 与 auxclick 也一并吞掉这两个键。
+- **复制图片兜底路径 ReferenceError**（潜伏 bug，由源码拆分暴露）：`applyCopyImageResult`（模块作用域）调用 `triggerDownload`（工厂作用域）—— 剪贴板全拒且 PNG 已生成时该路径抛异常，自动下载与失败提示都不会发生。二者现已同处 `lib/` 模块层。
+
+### 变更
+
+- **源码拆分为模块**：3,991 行的 `src/client.src.cjs` 拆为 `src/lib/`（九个无 React 层：常量、i18n、vendor 懒加载、markdown 转写、渲染/栅格化管线、共享 store、样式、下载导出）+ `src/react/`（四个组件组：core 钩子卡片、fences、gallery、surfaces）+ 装配入口；代码经带全行覆盖断言的行区间迁移脚本逐字搬运，三套 jsdom 测试前后输出一致。
+- `npm run check` 现在递归语法检查 `src/` 下全部模块。
+
 ## [1.15.8] — 2026-12-03
 
 ### 修复

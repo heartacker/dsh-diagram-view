@@ -7,7 +7,7 @@
 const NS = 'diagram-view'
 
 /** Version reported by the diagnostics provider. */
-const PLUGIN_VERSION = '1.15.8'
+const PLUGIN_VERSION = '1.16.0'
 
 /** Slot-layer ids; fresh ids add layers beside Chat's math and diff layers. */
 const MERMAID_LAYER_ID = 'dsh-diagram-view/fence/mermaid'
