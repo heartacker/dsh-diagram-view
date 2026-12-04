@@ -61,7 +61,7 @@
   ],
   "scripts": {
     "build": "node build/build.mjs",
-    "check": "node --check index.js && node --check src/client.src.cjs",
+    "check": "node build/check.mjs",
     "test": "node build/parse-check.mjs && node build/tests/smoke.mjs && node build/tests/render-test.mjs && node build/tests/gallery-test.mjs"
   },
   "dsh": {
