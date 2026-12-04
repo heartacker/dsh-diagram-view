@@ -1,0 +1,6 @@
+# pnpm 11 settings home (package.json's "pnpm" field is no longer read).
+# Approving esbuild's postinstall keeps `pnpm install --frozen-lockfile`
+# exit-code clean in CI; the binary itself ships via platform
+# optionalDependencies, so the script only verifies the install.
+allowBuilds:
+  esbuild: true
