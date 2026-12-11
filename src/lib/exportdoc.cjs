@@ -1,6 +1,6 @@
 /**
  * The document-preview export pipeline: snapshot the rendered .md preview
- * into a single-file offline HTML, then download it or print it to PDF.
+ * into a single-file offline HTML and hand it to the browser's download.
  *
  * The snapshot is DOM-driven, never source-driven — the preview is cloned
  * exactly as rendered (diagrams inline as SVG, KaTeX as its own spans),
@@ -8,12 +8,8 @@
  * page with its var() tokens resolved against the current theme, and
  * images are re-fetched into data: URLs so the file browses offline. What
  * the preview shows is what the export contains; there is no second
- * renderer to drift out of sync.
- *
- * PDF rides the browser's own print pipeline: the same standalone HTML
- * loads in a hidden same-origin iframe and print() opens the system
- * dialog, where "Save as PDF" writes a faithful copy — page margins and
- * unbroken figures included, app chrome excluded.
+ * renderer to drift out of sync. PDF is deliberately out of scope — the
+ * single HTML file converts downstream with any tool of your choosing.
  */
 const { escapeHtml } = require('./download.cjs')
 
@@ -396,69 +392,9 @@ async function buildStandaloneHtml(root, options) {
     + '</body>\n</html>\n'
 }
 
-/**
- * Print one standalone HTML through a hidden same-origin iframe: the
- * document's own print CSS applies and the dialog's "Save as PDF" writes
- * the file. Chromium's print() returns after the dialog settles; browsers
- * that return at once still fire afterprint, which retires the frame.
- */
-function printStandaloneHtml(html) {
-  return new Promise((resolve, reject) => {
-    if (typeof document !== 'object' || document === null || document.body === null) {
-      reject(new Error('document unavailable for printing'))
-      return
-    }
-    const frame = document.createElement('iframe')
-    frame.setAttribute('aria-hidden', 'true')
-    frame.title = 'print'
-    frame.style.cssText = 'position:fixed;right:0;bottom:0;width:1px;height:1px;border:0;opacity:0;pointer-events:none'
-    let settled = false
-    const settle = error => {
-      if (settled) return
-      settled = true
-      window.clearTimeout(loadTimer)
-      if (error === undefined) resolve()
-      else reject(error)
-    }
-    const removeFrame = () => {
-      window.setTimeout(() => { try { frame.remove() } catch { /* already gone */ } }, 300)
-    }
-    const loadTimer = window.setTimeout(() => settle(new Error('print frame did not load')), 20000)
-    frame.addEventListener('load', () => {
-      const view = frame.contentWindow
-      if (view === null) {
-        settle(new Error('print frame window unavailable'))
-        removeFrame()
-        return
-      }
-      if (typeof view.print !== 'function') {
-        settle(new Error('print unavailable in frame'))
-        removeFrame()
-        return
-      }
-      try { view.addEventListener('afterprint', removeFrame) } catch { /* older engines */ }
-      window.setTimeout(() => {
-        try {
-          view.focus()
-          view.print()
-        } catch (error) {
-          settle(error)
-          removeFrame()
-          return
-        }
-        settle()
-        // afterprint retires the frame; this timer is its fallback.
-        window.setTimeout(removeFrame, 8000)
-      }, 250)
-    })
-    document.body.appendChild(frame)
-    frame.srcdoc = html
-  })
-}
-
 module.exports = {
   IMAGE_INLINE_LIMIT_BYTES, IMAGE_FETCH_TIMEOUT_MS,
   resolveCssVars, readCustomProperty, matchableSelector, matchesWithin, ancestorClassesOf,
   harvestStyles, sanitizeClone, inlineImages, computedSurface, baseStyles,
-  documentStemFor, buildStandaloneHtml, printStandaloneHtml,
+  documentStemFor, buildStandaloneHtml,
 }

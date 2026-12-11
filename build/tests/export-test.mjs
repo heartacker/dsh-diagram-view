@@ -3,8 +3,7 @@
  * exercise the document-export pipeline exposed on the window singleton —
  * filename stems, var() resolution, CSS harvesting, and the standalone
  * HTML snapshot (sanitized clone, inlined images, carried ancestor
- * classes, print rules). The print path itself needs a real browser and
- * stays covered by manual verification.
+ * classes, print rules for downstream PDF conversion).
  */
 import { readFileSync } from 'node:fs'
 import { JSDOM } from 'jsdom'

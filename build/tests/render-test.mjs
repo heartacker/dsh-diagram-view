@@ -326,7 +326,7 @@ await renderCase('document markdown body', documentBodyComponent, {
   t,
 }, 1500)
 
-// The export bar: present on a settled document with both buttons live,
+// The export bar: present on a settled document with the button live,
 // disabled while the file is still streaming in.
 {
   const mount = async content => {
@@ -351,11 +351,11 @@ await renderCase('document markdown body', documentBodyComponent, {
   const settled = await mount({ kind: 'text', text: '# Hello\n', pages: [], eof: true })
   console.log('--- document export bar ---')
   console.log(' buttons:', JSON.stringify(settled.labels), '| disabled:', JSON.stringify(settled.disabled))
-  if (settled.labels.join(',') !== '⤓ HTML,⎙ PDF') throw new Error('export bar buttons missing: ' + JSON.stringify(settled.labels))
-  if (settled.disabled.some(value => value === true)) throw new Error('export buttons should be live on a settled document')
+  if (settled.labels.join(',') !== '⤓ HTML') throw new Error('export bar button missing: ' + JSON.stringify(settled.labels))
+  if (settled.disabled.some(value => value === true)) throw new Error('export button should be live on a settled document')
   const streaming = await mount({ kind: 'text', text: '# Hello\n', pages: [], eof: false })
   console.log(' streaming disabled:', JSON.stringify(streaming.disabled))
-  if (!streaming.disabled.every(value => value === true)) throw new Error('export buttons should be disabled while streaming')
+  if (!streaming.disabled.every(value => value === true)) throw new Error('export button should be disabled while streaming')
 }
 
 // Preview images join the gallery: a standalone trusted picture files

@@ -16,7 +16,7 @@ module.exports = function initSurfaces(deps) {
     const { galleryActions, galleryStore } = store
     const { describeError } = render
     const { triggerDownload, fileNameFor, escapeHtml } = download
-    const { documentStemFor, buildStandaloneHtml, printStandaloneHtml } = exportdoc
+    const { documentStemFor, buildStandaloneHtml } = exportdoc
     const { fallbackT } = i18n
 
     /**
@@ -382,11 +382,11 @@ module.exports = function initSurfaces(deps) {
 
     /**
      * The document export bar: a sticky strip at the top of the .md
-     * preview offering the two take-home formats. HTML downloads the
-     * single-file snapshot; PDF loads the same snapshot into a hidden
-     * iframe and hands it to the print dialog ("Save as PDF"). Both stay
-     * disabled while the file is still streaming in, and the transient
-     * note (busy / done / failed) clears itself.
+     * preview with one action — ⤓ HTML downloads the single-file
+     * snapshot (diagrams and images embedded, offline-browsable; convert
+     * to PDF downstream however you like). It stays disabled while the
+     * file is still streaming in, and the transient note (busy / done /
+     * failed) clears itself.
      */
     function DocumentExportBar({ t, streaming, note, busy, onExport }) {
       return createElement('div', {
@@ -404,15 +404,8 @@ module.exports = function initSurfaces(deps) {
           className: 'dsh-diagram-view-docexport-button',
           disabled: busy === true || streaming === true,
           title: streaming === true ? t('document.export.waiting') : t('document.export.htmlHint'),
-          onClick: () => { onExport('html') },
+          onClick: onExport,
         }, '⤓ HTML'),
-        createElement('button', {
-          type: 'button',
-          className: 'dsh-diagram-view-docexport-button',
-          disabled: busy === true || streaming === true,
-          title: streaming === true ? t('document.export.waiting') : t('document.export.pdfHint'),
-          onClick: () => { onExport('pdf') },
-        }, '⎙ PDF'),
       )
     }
 
@@ -448,7 +441,7 @@ module.exports = function initSurfaces(deps) {
         const timer = window.setTimeout(() => { setExportNote(null) }, 2200)
         return () => { window.clearTimeout(timer) }
       }, [exportNote])
-      const runExport = kind => {
+      const runExport = () => {
         if (exportingRef.current === true || documentRootRef.current === null) return
         exportingRef.current = true
         setExportNote('busy')
@@ -458,8 +451,7 @@ module.exports = function initSurfaces(deps) {
               title: stem,
               lang: t('document.export.lang'),
             })
-            if (kind === 'html') triggerDownload(stem + '.html', 'text/html', html)
-            else await printStandaloneHtml(html)
+            triggerDownload(stem + '.html', 'text/html', html)
             setExportNote('done')
           } catch (error) {
             if (typeof console !== 'undefined' && typeof console.error === 'function') {

@@ -6,7 +6,7 @@
 [![CI](https://github.com/heartacker/dsh-diagram-view/actions/workflows/ci.yml/badge.svg)](https://github.com/heartacker/dsh-diagram-view/actions/workflows/ci.yml)
 [![DeepSeek Harness](https://img.shields.io/badge/DeepSeek%20Harness-Plugin-6f42c1)](https://github.com/heartacker/dsh-diagram-view)
 
-为 DeepSeek Harness 带来一个**会话级全屏图表画廊**：聊天与 `.md` 预览里的每一张 mermaid、echarts、Graphviz、思维导图、乐谱、分子式、PlantUML、数学公式 —— **连同聊天里的图片** —— 全部汇入同一本相册，一键翻页、缩放、复制、导出、分享。渲染层支撑 11 种围栏与 GitHub alert / `$$` 数学块语法，`.md` 预览还可**一键导出单文件 HTML 或打印成 PDF**。原名 `dsh-mermaid-view`，因早已不止 mermaid 而更名。
+为 DeepSeek Harness 带来一个**会话级全屏图表画廊**：聊天与 `.md` 预览里的每一张 mermaid、echarts、Graphviz、思维导图、乐谱、分子式、PlantUML、数学公式 —— **连同聊天里的图片** —— 全部汇入同一本相册，一键翻页、缩放、复制、导出、分享。渲染层支撑 11 种围栏与 GitHub alert / `$$` 数学块语法，`.md` 预览还可**一键导出单文件 HTML**。原名 `dsh-mermaid-view`，因早已不止 mermaid 而更名。
 
 > [!TIP]
 > 开源靠爱发电，也可以靠投喂 —— 一点 token、一杯咖啡，都会变成下一行代码。
@@ -301,8 +301,7 @@ DiagramPlugin o-- Gallery
 
 | 按钮 | 行为 |
 | --- | --- |
-| **⤓ HTML** | 下载**单文件 HTML** —— 克隆当前渲染结果：图表以 SVG 内嵌、图片尽力转 data: URL、从页面收割适用 CSS 并把主题变量解析成当前配色的字面值，**离线双击即看** |
-| **⎙ PDF** | 同一份快照载入隐藏 iframe 后调起**打印对话框**，选「另存为 PDF」即得带分页（图表/表格不跨页断裂）的成品 |
+| **⤓ HTML** | 下载**单文件 HTML** —— 克隆当前渲染结果：图表以 SVG 内嵌、图片尽力转 data: URL、从页面收割适用 CSS 并把主题变量解析成当前配色的字面值，**离线双击即看**；文件自带 `@media print` 规则（页边距、图表/表格不跨页断裂），后续用任意工具转 PDF 都顺 |
 
 导出与预览**同源同渲染** —— 不存在第二套渲染器，预览里什么样，导出就是什么样。
 
