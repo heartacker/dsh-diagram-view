@@ -70,6 +70,48 @@ shared.galleryStore ??= createStore({ items: [], open: null })
 const galleryStore = shared.galleryStore
 
 /**
+ * Export-time scheme override. While forced, every scheme-following fence
+ * renders the forced scheme regardless of the host theme — the document
+ * export snapshots light pages even from a dark session. Window-shared so
+ * every materialized bundle copy flips the same switch.
+ */
+shared.exportSchemeStore ??= createStore({ forced: null })
+const exportSchemeStore = shared.exportSchemeStore
+
+/** Force the export scheme; the returned function restores the previous one. */
+const forceExportScheme = scheme => {
+  const previous = exportSchemeStore.get().forced
+  exportSchemeStore.set({ forced: scheme })
+  return () => { exportSchemeStore.set({ forced: previous }) }
+}
+
+/** Cross-copy handle: diagnostics and tests reach the export-scheme
+ *  controls through the window singleton like every other shared bit. */
+shared.exportSchemeApi ??= { forceExportScheme, waitForExportRerender }
+
+/**
+ * Wait for the forced scheme's re-renders to settle: scheme-following fences
+ * re-file their SVGs into the gallery as they land, so gallery-log activity
+ * is the signal. A floor keeps the first render's dispatch from counting as
+ * quiet, a quiet window confirms the last one landed, and a ceiling returns
+ * on pathological documents instead of hanging the export.
+ */
+async function waitForExportRerender() {
+  const startedAt = Date.now()
+  let lastActivity = startedAt
+  let lastStamp = galleryLog.length === 0 ? '' : String(galleryLog[galleryLog.length - 1].at)
+  while (Date.now() - startedAt < 4000) {
+    await new Promise(resolve => setTimeout(resolve, 130))
+    const stamp = galleryLog.length === 0 ? '' : String(galleryLog[galleryLog.length - 1].at)
+    if (stamp !== lastStamp) {
+      lastStamp = stamp
+      lastActivity = Date.now()
+    }
+    if (Date.now() - startedAt >= 450 && Date.now() - lastActivity >= 260) return
+  }
+}
+
+/**
  * Ring log of gallery actions for live inspection: which diagrams register
  * and unregister, what opens and what closes the overlay, with session ids.
  * Shared across copies with the store.
@@ -216,4 +258,5 @@ function seedState(scheme, streaming, code) {
 module.exports = {
   shared, svgCache, nextDiagramSeq, cacheKey, cacheRead, cacheWrite, seedState,
   createStore, galleryStore, galleryLog, noteGallery, galleryActions, itemsInDomOrder,
+  exportSchemeStore, forceExportScheme, waitForExportRerender,
 }

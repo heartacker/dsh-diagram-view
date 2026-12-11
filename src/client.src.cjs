@@ -81,8 +81,10 @@ window.__ModuleLoader__.load({
         }, 'diagram-view: layer styles')
         ctx.effect(() => ctx.locale.register(NS, DICTIONARIES), 'diagram-view: dictionaries')
         const boundT = ctx.locale.bind(NS)
+        // The export-time scheme override wins while set: a forced scheme
+        // re-renders scheme-following fences without touching the theme.
         const schemeSource = {
-          getSnapshot: () => ctx.theme.getTheme().active.colorScheme,
+          getSnapshot: () => shared.exportSchemeStore.get().forced ?? ctx.theme.getTheme().active.colorScheme,
           subscribe: listener => ctx.on('theme/change', listener),
         }
         ctx.slots.inject('conversation.chat.markdown.fence', () => ctx.slots.register({

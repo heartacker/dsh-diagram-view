@@ -5,11 +5,17 @@
  * The snapshot is DOM-driven, never source-driven — the preview is cloned
  * exactly as rendered (diagrams inline as SVG, KaTeX as its own spans),
  * every stylesheet rule that shapes the subtree is harvested from the live
- * page with its var() tokens resolved against the current theme, and
- * images are re-fetched into data: URLs so the file browses offline. What
- * the preview shows is what the export contains; there is no second
- * renderer to drift out of sync. PDF is deliberately out of scope — the
- * single HTML file converts downstream with any tool of your choosing.
+ * page with its var() tokens resolved, and images are re-fetched into
+ * data: URLs so the file browses offline. What the preview shows is what
+ * the export contains; there is no second renderer to drift out of sync.
+ *
+ * The file is always paper-mode, whatever the session theme: the harvest
+ * runs against the light cascade (the host scopes dark to
+ * `body[data-ds-dark-theme]`, lifted for the synchronous harvest), and the
+ * caller re-renders scheme-following fences light before snapshotting —
+ * dark sessions export the same light pages as light ones. PDF is
+ * deliberately out of scope — the single HTML file converts downstream
+ * with any tool of your choosing.
  */
 const { escapeHtml } = require('./download.cjs')
 
@@ -339,7 +345,7 @@ function computedSurface(root) {
 
 /** The export's own stylesheet: page furniture plus print rules. */
 function baseStyles(surface) {
-  return 'html{-webkit-text-size-adjust:100%}'
+  return 'html{-webkit-text-size-adjust:100%;color-scheme:light}'
     + 'body{margin:0;padding:26px 18px 60px;box-sizing:border-box;background:' + surface.background
     + ';color:' + surface.color + ';font-family:' + surface.fontFamily + ';font-size:' + surface.fontSize
     + ';line-height:' + surface.lineHeight + '}'
@@ -363,18 +369,40 @@ function documentStemFor(absolutePath) {
 }
 
 /**
+ * Run one synchronous piece of work against the light cascade: the host
+ * scopes its dark palette to `body[data-ds-dark-theme]` with light as the
+ * body default, so lifting the attribute for the duration of the call
+ * re-resolves every var() and every dark-scoped rule to light — the same
+ * page, paper mode. The attribute is restored before the call returns and
+ * no await may run inside, so the browser never paints the flipped state.
+ */
+function withLightCascade(work) {
+  const body = typeof document === 'object' && document !== null ? document.body : null
+  if (body === null || body.hasAttribute('data-ds-dark-theme') !== true) return work()
+  body.removeAttribute('data-ds-dark-theme')
+  try {
+    return work()
+  } finally {
+    body.setAttribute('data-ds-dark-theme', '')
+  }
+}
+
+/**
  * Build the single-file standalone HTML of one rendered preview root:
  * sanitized clone, inlined images, harvested styles, and a shell whose
- * html/body/wrapper carry the live ancestor classes so theme-scoped
- * descendant selectors keep matching.
+ * wrapper carries the live ancestor classes so scoped descendant selectors
+ * keep matching. The harvest runs inside the light cascade, so the file is
+ * always paper-mode regardless of the session theme.
  */
 async function buildStandaloneHtml(root, options) {
   const title = typeof options?.title === 'string' && options.title !== '' ? options.title : 'document'
   const lang = typeof options?.lang === 'string' && options.lang !== '' ? options.lang : 'zh'
   const clone = sanitizeClone(root)
   await inlineImages(clone)
-  const styles = harvestStyles(root)
-  const surface = computedSurface(root)
+  const { styles, surface } = withLightCascade(() => ({
+    styles: harvestStyles(root),
+    surface: computedSurface(root),
+  }))
   const wrapperClasses = ['dsh-diagram-view-docexport-wrap', ...ancestorClassesOf(root)].join(' ')
   const htmlClasses = typeof document === 'object' && document.documentElement !== null ? document.documentElement.className : ''
   const bodyClasses = typeof document === 'object' && document.body !== null ? document.body.className : ''

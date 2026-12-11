@@ -16,11 +16,16 @@ const dom = new JSDOM([
   '.dsh-export-drop{color:red}',
   '@media print{.dsh-export-keep{color:blue}}',
   '@keyframes spin{from{transform:rotate(0)}to{transform:rotate(1turn)}}',
+  'body{--paper:#fafafa}',
+  'body[data-ds-dark-theme]{--paper:#141414}',
+  '.dsh-export-paper{background:var(--paper)}',
+  'body[data-ds-dark-theme] .dsh-export-paper{outline:1px solid red}',
   '</style>',
   '</head><body>',
   '<div id="pane" class="theme-dark"><div id="inner">',
   '<div id="root">',
   '<p class="dsh-export-keep">kept</p>',
+  '<p class="dsh-export-paper">paper</p>',
   '<button type="button">dead chrome</button>',
   '<svg width="300" height="120"><rect width="10" height="10"/></svg>',
   '<img alt="pic" src="data:image/png;base64,AAAA">',
@@ -148,6 +153,31 @@ check('no fetch needed for data images', html.includes('blob:') !== true)
 check('live DOM untouched', window.document.querySelector('#root button') !== null
   && window.document.querySelector('#root textarea') !== null
   && window.document.querySelector('#root svg').getAttribute('viewBox') === null)
+
+// --- dark session exports light paper --------------------------------------
+// With the host dark attribute on the body, the harvest lifts it for the
+// synchronous pass: vars resolve the light palette, dark-scoped rules drop,
+// and the body comes back exactly as it was.
+window.document.body.setAttribute('data-ds-dark-theme', '')
+const paper = await documentExport.buildStandaloneHtml(root, { title: 'dark session', lang: 'zh' })
+check('dark session resolves light var', /\.dsh-export-paper\s*\{[^}]*#fafafa/.test(paper))
+check('dark palette value absent', paper.includes('#141414') !== true)
+check('dark-scoped rule dropped', paper.includes('outline:1px solid red') !== true)
+check('base surface stays light', /background:#(fff|fafafa)/.test(paper))
+check('dark attribute restored on the live body', window.document.body.hasAttribute('data-ds-dark-theme') === true)
+window.document.body.removeAttribute('data-ds-dark-theme')
+
+// --- the export scheme override --------------------------------------------
+const sharedState = window.__DSH_DIAGRAM_VIEW__
+check('export scheme store exposed', typeof sharedState.exportSchemeStore?.get === 'function'
+  && typeof sharedState.exportSchemeApi?.forceExportScheme === 'function'
+  && typeof sharedState.exportSchemeApi?.waitForExportRerender === 'function')
+const restoreScheme = sharedState.exportSchemeApi.forceExportScheme('light')
+check('forced scheme visible', sharedState.exportSchemeStore.get().forced === 'light')
+restoreScheme()
+check('forced scheme restored', sharedState.exportSchemeStore.get().forced === null)
+await sharedState.exportSchemeApi.waitForExportRerender()
+check('rerender wait returns', true)
 
 // The print path needs a real browser (a same-origin iframe that loads,
 // paints and prints); it is exercised by manual verification, and its

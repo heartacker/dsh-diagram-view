@@ -27,9 +27,14 @@ const demoText = readFileSync(path.join(root, 'demo.md'), 'utf8') + '\n\n## 内�
 const pngBytes = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')
 
-/** The in-page host stand-in: the document body on demo.md, in-page. */
+/** The in-page host stand-in: the document body on demo.md, in-page. The
+ *  session is DARK (theme service, body attribute, and palette vars) so the
+ *  export's paper-mode path runs for real. */
 const harnessPage = () => '<!doctype html>\n' + [
-  '<html><head><meta charset="utf-8"><style>body{margin:0;font-family:system-ui}</style></head><body>',
+  '<html><head><meta charset="utf-8"><style>',
+  'body{margin:0;font-family:system-ui;--dsw-alias-bg-layer-1:#f4f5f7;--dsw-alias-label-primary:#1c1e21}',
+  'body[data-ds-dark-theme]{--dsw-alias-bg-layer-1:#15171a;--dsw-alias-label-primary:#e8e9ea}',
+  '</style></head><body>',
   '<div id="doc"></div>',
   '<script>window.__ModuleLoader__ = { load: function (r) { window.__registration = r } }</scr' + 'ipt>',
   '<script src="/react.js"></scr' + 'ipt>',
@@ -92,10 +97,11 @@ const harnessPage = () => '<!doctype html>\n' + [
   '    FenceMathBlock: function (props) { return React.createElement("div", { "data-stub-math": "true" }, String(props.code).slice(0, 40)) },',
   '  }',
   '  var documentBodyComponent = null',
+  '  document.body.setAttribute("data-ds-dark-theme", "")',
   '  var ctx = {',
   '    effect: function (callback) { callback(); return function () {} },',
   '    locale: { register: function () { return function () {} }, bind: function () { return function (key) { return key } } },',
-  '    theme: { getTheme: function () { return { active: { colorScheme: "light" } } } },',
+  '    theme: { getTheme: function () { return { active: { colorScheme: "dark" } } } },',
   '    on: function () { return function () {} },',
   '    documentPreviews: { register: function () { return function () {} } },',
   '    slots: {',
@@ -190,6 +196,18 @@ try {
     [...document.querySelectorAll('.dsh-diagram-view-docexport-button')].map(button => button.disabled))
   check('export button live on settled document', barDisabled.join(',') === 'false', JSON.stringify(barDisabled))
 
+  // The dark session's mermaid colors, captured before the export: the
+  // export must re-render the diagram light, not ship the dark SVG. The
+  // signature reads both spellings — fill: in the SVG's embedded styles,
+  // fill=" as presentation attributes.
+  const colorSignature = text => [...text.matchAll(/fill\s*[:=]\s*["']?([^;"'}]+)/g)].map(match => match[1])
+  const darkFills = await page.evaluate(() => {
+    const svg = document.querySelector('.dsh-diagram-view-diagram svg')
+    if (svg === null) return []
+    return [...svg.outerHTML.matchAll(/fill\s*[:=]\s*["']?([^;"'}]+)/g)].map(match => match[1])
+  })
+  check('dark mermaid rendered before export', darkFills.length >= 4, 'fills: ' + JSON.stringify(darkFills.slice(0, 6)))
+
   // Click the real ⤓ HTML button and capture the browser download.
   const [download] = await Promise.all([
     page.waitForEvent('download', { timeout: 30000 }),
@@ -209,6 +227,21 @@ try {
   check('export carries print rules', exported.includes('@media print') && exported.includes('print-color-adjust:exact'))
   check('export harvested plugin layer css', /\.dsh-diagram-view-frame\s*\{/.test(exported))
   check('export carries the export wrapper', exported.includes('dsh-diagram-view-docexport-wrap'))
+
+  // Paper mode: the dark session exports light values everywhere.
+  check('base surface resolved light', exported.includes('background:#f4f5f7'))
+  check('dark palette value absent', exported.includes('#15171a') !== true)
+  check('harvested rules carry light values', /\.dsh-diagram-view-frame\s*\{[^}]*#f4f5f7/.test(exported))
+  const firstSvgStart = exported.indexOf('<svg')
+  const firstSvg = firstSvgStart === -1 ? '' : exported.slice(firstSvgStart, exported.indexOf('</svg>', firstSvgStart))
+  const exportedFills = colorSignature(firstSvg)
+  check('mermaid re-rendered light for the snapshot', exportedFills.length >= 4
+    && exportedFills.some(fill => darkFills.includes(fill) !== true),
+    'fills: ' + JSON.stringify(exportedFills.slice(0, 6)))
+  const darkRestored = await page.evaluate(() =>
+    document.body.hasAttribute('data-ds-dark-theme') === true
+    && window.__DSH_DIAGRAM_VIEW__.exportSchemeStore.get().forced === null)
+  check('session theme restored after export', darkRestored)
 
   // The exported file must render standalone: load it as a fresh page.
   const viewer = await browser.newPage()

@@ -7,7 +7,7 @@
 module.exports = function initCore(deps) {
     const { React, loaderRequire, store, render, raster, i18n } = deps
     const { createElement, useCallback, useEffect, useRef, useState } = React
-    const { nextDiagramSeq, galleryActions, galleryStore } = store
+    const { nextDiagramSeq, galleryActions, galleryStore, exportSchemeStore } = store
     const { describeError } = render
     const { copySvgImageToClipboard, themeSurfaceColor, applyCopyImageResult, copyNoteKeyFor } = raster
     const { fallbackT } = i18n
@@ -30,10 +30,15 @@ module.exports = function initCore(deps) {
         let mounted = true
         const update = () => { if (mounted) setScheme(schemeSource.getSnapshot()) }
         update()
-        const stop = schemeSource.subscribe(update)
+        // The export-time scheme override rides beside the host source: a
+        // forced scheme re-renders every fence without touching the theme.
+        const stops = []
+        const add = stop => { if (typeof stop === 'function') stops.push(stop) }
+        add(schemeSource.subscribe(update))
+        if (exportSchemeStore !== undefined) add(exportSchemeStore.subscribe(update))
         return () => {
           mounted = false
-          if (typeof stop === 'function') stop()
+          for (const stop of stops) stop()
         }
       }, [schemeSource])
       return scheme

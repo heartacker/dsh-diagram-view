@@ -13,7 +13,7 @@ module.exports = function initSurfaces(deps) {
     } = core
     const { FENCE_RENDERERS } = fences
     const { splitFrontmatter, markdownImageUrl, githubAlertsToFences, remoteImagesToFences, joinBadgeRows, displayMathToFences } = markdown
-    const { galleryActions, galleryStore } = store
+    const { galleryActions, galleryStore, forceExportScheme, waitForExportRerender } = store
     const { describeError } = render
     const { triggerDownload, fileNameFor, escapeHtml } = download
     const { documentStemFor, buildStandaloneHtml } = exportdoc
@@ -446,7 +446,13 @@ module.exports = function initSurfaces(deps) {
         exportingRef.current = true
         setExportNote('busy')
         void (async () => {
+          // Paper mode regardless of the session theme: force every
+          // scheme-following fence to re-render light, wait for the SVGs
+          // to land, then snapshot through the light cascade; restoring
+          // returns the session to its own theme.
+          const restoreScheme = forceExportScheme('light')
           try {
+            await waitForExportRerender()
             const html = await buildStandaloneHtml(documentRootRef.current, {
               title: stem,
               lang: t('document.export.lang'),
@@ -459,6 +465,7 @@ module.exports = function initSurfaces(deps) {
             }
             setExportNote('failed')
           } finally {
+            restoreScheme()
             exportingRef.current = false
           }
         })()
