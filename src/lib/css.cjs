@@ -78,6 +78,12 @@ const LAYER_CSS = `
 .dsh-diagram-view-callout[data-type="caution"]{border-left-color:var(--dsw-alias-state-error-primary)}
 .dsh-diagram-view-callout[data-type="caution"] .dsh-diagram-view-callout-icon,.dsh-diagram-view-callout[data-type="caution"] .dsh-diagram-view-callout-label{color:var(--dsw-alias-state-error-primary)}
 .dsh-diagram-view-document{min-width:0;padding:10px 12px;font-family:var(--dsw-font,inherit);white-space:normal}
+.dsh-diagram-view-docexport{position:sticky;top:0;z-index:6;display:flex;align-items:center;justify-content:flex-end;gap:8px;margin:-10px -12px 10px;padding:6px 12px;background:var(--dsw-alias-bg-layer-1);border-bottom:1px solid var(--dsw-alias-border-l1)}
+.dsh-diagram-view-docexport-note{font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}
+.dsh-diagram-view-docexport-note-error{color:var(--dsw-alias-state-error-primary)}
+.dsh-diagram-view-docexport-button{display:inline-flex;align-items:center;justify-content:center;gap:4px;height:26px;padding:0 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:7px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font-size:12px;line-height:1;cursor:pointer}
+.dsh-diagram-view-docexport-button:hover:not(:disabled){background:var(--dsw-alias-bg-layer-2);border-color:var(--dsw-alias-brand-primary)}
+.dsh-diagram-view-docexport-button:disabled{opacity:.45;cursor:default}
 .dsh-diagram-view-frontmatter{margin:0 0 16px;padding:10px 12px;border:0.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-layer-1);font:var(--dsw-font-markdown-small);color:var(--dsw-alias-label-primary);white-space:pre-wrap;overflow-wrap:anywhere}
 .dsh-diagram-view-frontmatter:empty{display:none}
 .dsh-diagram-view-frontmatter-source{margin:0;font-family:var(--ds-font-family-code);white-space:inherit}

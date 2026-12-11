@@ -5,7 +5,7 @@
  * Markdown document preview.
  */
 module.exports = function initSurfaces(deps) {
-    const { React, core, fences, markdown, store, render, download, i18n } = deps
+    const { React, core, fences, markdown, store, render, download, exportdoc, i18n } = deps
     const { createElement, useEffect, useMemo, useRef, useState } = React
     const {
       useStoreValue, useDiagramSlot, useGalleryItem, useCopyNote, usePreviewImageGallery,
@@ -16,6 +16,7 @@ module.exports = function initSurfaces(deps) {
     const { galleryActions, galleryStore } = store
     const { describeError } = render
     const { triggerDownload, fileNameFor, escapeHtml } = download
+    const { documentStemFor, buildStandaloneHtml, printStandaloneHtml } = exportdoc
     const { fallbackT } = i18n
 
     /**
@@ -380,6 +381,42 @@ module.exports = function initSurfaces(deps) {
       : ({ children }) => children
 
     /**
+     * The document export bar: a sticky strip at the top of the .md
+     * preview offering the two take-home formats. HTML downloads the
+     * single-file snapshot; PDF loads the same snapshot into a hidden
+     * iframe and hands it to the print dialog ("Save as PDF"). Both stay
+     * disabled while the file is still streaming in, and the transient
+     * note (busy / done / failed) clears itself.
+     */
+    function DocumentExportBar({ t, streaming, note, busy, onExport }) {
+      return createElement('div', {
+        className: 'dsh-diagram-view-docexport',
+        role: 'toolbar',
+        'aria-label': t('document.export.bar'),
+      },
+        note === null ? null : createElement('span', {
+          className: note === 'failed'
+            ? 'dsh-diagram-view-docexport-note dsh-diagram-view-docexport-note-error'
+            : 'dsh-diagram-view-docexport-note',
+        }, t(note === 'busy' ? 'document.export.busy' : note === 'done' ? 'document.export.done' : 'document.export.failed')),
+        createElement('button', {
+          type: 'button',
+          className: 'dsh-diagram-view-docexport-button',
+          disabled: busy === true || streaming === true,
+          title: streaming === true ? t('document.export.waiting') : t('document.export.htmlHint'),
+          onClick: () => { onExport('html') },
+        }, '⤓ HTML'),
+        createElement('button', {
+          type: 'button',
+          className: 'dsh-diagram-view-docexport-button',
+          disabled: busy === true || streaming === true,
+          title: streaming === true ? t('document.export.waiting') : t('document.export.pdfHint'),
+          onClick: () => { onExport('pdf') },
+        }, '⎙ PDF'),
+      )
+    }
+
+    /**
      * The diagram-aware Markdown document body for the workspace file
      * preview: the shipped preview's rendering (frontmatter split, relative
      * image resolution beside the file, streamed text pages) with this
@@ -399,6 +436,41 @@ module.exports = function initSurfaces(deps) {
       // into the session gallery so preview pictures browse like diagrams.
       const documentRootRef = useRef(null)
       usePreviewImageGallery(documentRootRef, sessionId, primitives !== null)
+      // The export takes: one stem for the filename and print title, one
+      // transient note, and an in-flight guard so a double click cannot
+      // race two snapshots of a huge document.
+      const stem = useMemo(() => documentStemFor(absolutePath), [absolutePath])
+      const [exportNote, setExportNote] = useState(null)
+      const exportingRef = useRef(false)
+      const streaming = content === null || typeof content !== 'object' || content.kind !== 'text' || content.eof !== true
+      useEffect(() => {
+        if (exportNote === null || exportNote === 'busy') return undefined
+        const timer = window.setTimeout(() => { setExportNote(null) }, 2200)
+        return () => { window.clearTimeout(timer) }
+      }, [exportNote])
+      const runExport = kind => {
+        if (exportingRef.current === true || documentRootRef.current === null) return
+        exportingRef.current = true
+        setExportNote('busy')
+        void (async () => {
+          try {
+            const html = await buildStandaloneHtml(documentRootRef.current, {
+              title: stem,
+              lang: t('document.export.lang'),
+            })
+            if (kind === 'html') triggerDownload(stem + '.html', 'text/html', html)
+            else await printStandaloneHtml(html)
+            setExportNote('done')
+          } catch (error) {
+            if (typeof console !== 'undefined' && typeof console.error === 'function') {
+              console.error('diagram-view: document export failed:', error)
+            }
+            setExportNote('failed')
+          } finally {
+            exportingRef.current = false
+          }
+        })()
+      }
       const pathImages = useMemo(() => ({
         resolve: value => markdownImageUrl(document.baseURI, absolutePath, value),
       }), [absolutePath])
@@ -434,6 +506,13 @@ module.exports = function initSurfaces(deps) {
         return documentFallback('', t('document.fallback') + ' — unexpected content', t)
       }
       return createElement('div', { className: 'dsh-diagram-view-document', ref: documentRootRef },
+        createElement(DocumentExportBar, {
+          t,
+          streaming,
+          note: exportNote,
+          busy: exportingRef.current === true || exportNote === 'busy',
+          onExport: runExport,
+        }),
         split === undefined ? null : createElement('div', { className: 'dsh-diagram-view-frontmatter' },
           createElement('pre', { className: 'dsh-diagram-view-frontmatter-source' }, split.source)),
         createElement(primitives.MarkdownDelegateProvider, { renderCode },

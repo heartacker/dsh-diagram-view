@@ -34,6 +34,7 @@ const markdown = require('./lib/markdown.cjs')
 const render = require('./lib/render.cjs')
 const raster = require('./lib/raster.cjs')
 const download = require('./lib/download.cjs')
+const exportdoc = require('./lib/exportdoc.cjs')
 const store = require('./lib/store.cjs')
 const css = require('./lib/css.cjs')
 
@@ -45,7 +46,7 @@ window.__ModuleLoader__.load({
     const core = require('./react/core.cjs')({ React, loaderRequire, store, render, raster, i18n })
     const fences = require('./react/fences.cjs')({ React, core, store, render, vendors, markdown, constants, download, i18n })
     const gallery = require('./react/gallery.cjs')({ React, core, store, constants, render, raster, download, i18n })
-    const surfaces = require('./react/surfaces.cjs')({ React, core, fences, markdown, store, render, download, i18n })
+    const surfaces = require('./react/surfaces.cjs')({ React, core, fences, markdown, store, render, download, exportdoc, i18n })
 
     const {
       NS, PLUGIN_VERSION,
@@ -56,6 +57,9 @@ window.__ModuleLoader__.load({
     const { DICTIONARIES } = i18n
     const { LAYER_CSS } = css
     const { shared, galleryStore, galleryLog, itemsInDomOrder } = store
+    // The document-export pipeline rides the window singleton too: tests
+    // and the diagnostics provider reach it across materialized copies.
+    if (shared.documentExport === undefined) shared.documentExport = exportdoc
     const { describeError } = render
     const {
       MermaidFenceLayer, EchartsFenceLayer, WavedromFenceLayer, CalloutFenceLayer, MathFenceLayer,

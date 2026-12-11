@@ -326,6 +326,38 @@ await renderCase('document markdown body', documentBodyComponent, {
   t,
 }, 1500)
 
+// The export bar: present on a settled document with both buttons live,
+// disabled while the file is still streaming in.
+{
+  const mount = async content => {
+    const host = window.document.createElement('div')
+    window.document.body.appendChild(host)
+    const root = createRoot(host)
+    root.render(React.createElement(documentBodyComponent, {
+      content,
+      resourceAddress: 'dsh-resource://file/demo.md',
+      useResource: () => ({ value: { absolutePath: 'C:\\ws\\demo.md' } }),
+      sessionId: 's1',
+      t,
+    }))
+    await new Promise(resolve => setTimeout(resolve, 300))
+    const buttons = [...host.querySelectorAll('.dsh-diagram-view-docexport-button')]
+    const labels = buttons.map(button => button.textContent)
+    const disabled = buttons.map(button => button.disabled === true)
+    root.unmount()
+    host.remove()
+    return { labels, disabled }
+  }
+  const settled = await mount({ kind: 'text', text: '# Hello\n', pages: [], eof: true })
+  console.log('--- document export bar ---')
+  console.log(' buttons:', JSON.stringify(settled.labels), '| disabled:', JSON.stringify(settled.disabled))
+  if (settled.labels.join(',') !== '⤓ HTML,⎙ PDF') throw new Error('export bar buttons missing: ' + JSON.stringify(settled.labels))
+  if (settled.disabled.some(value => value === true)) throw new Error('export buttons should be live on a settled document')
+  const streaming = await mount({ kind: 'text', text: '# Hello\n', pages: [], eof: false })
+  console.log(' streaming disabled:', JSON.stringify(streaming.disabled))
+  if (!streaming.disabled.every(value => value === true)) throw new Error('export buttons should be disabled while streaming')
+}
+
 // Preview images join the gallery: a standalone trusted picture files
 // itself in, badge rows (two images in one paragraph) stay out, and a
 // double-click opens the viewer.

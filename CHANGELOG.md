@@ -2,6 +2,18 @@
 
 本文件记录 @heartacker/dsh-diagram-view 的全部版本。格式参照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [SemVer](https://semver.org/lang/zh-CN/)。
 
+## [1.17.0] — 2026-12-11
+
+### 新增
+
+- **`.md` 预览导出 HTML / PDF**：预览顶部新增粘性导出条（文件读取完成后可用）。**⤓ HTML** 下载单文件快照 —— 克隆当前渲染结果（图表以 SVG 内嵌、图片尽力转 data: URL），从页面收割适用 CSS、把 `var()` 主题变量解析成当前配色的字面值，并把宿主祖先类搬到导出壳上让 `html.dark` 一类作用域选择器继续命中，**离线双击即看**；**⎙ PDF** 把同一份快照载入隐藏 iframe 调起打印对话框，「另存为 PDF」即得带分页（图表/表格不跨页断裂、颜色强制保真）的成品。导出与预览同源同渲染，不存在第二套渲染器。文件流式读取期间按钮禁用；交互性装饰（卡片操作钮、加载按钮）在快照中剥除，React 受控 textarea 转写为携带实时文本的 pre；固定像素的 SVG 注入 viewBox 以便整页缩放。
+- 新增 `build/tests/export-test.mjs`（第四套 jsdom 测试）：文件名词干、var() 解析（含回退与保留）、CSS 收割（保留命中规则、丢弃未命中与 @keyframes、@media 重包裹）、独立 HTML 结构（按钮剥除、textarea 转写、viewBox 注入、data: URL 图片不动、祖先类搬运、打印基础规则）、以及快照不触碰活 DOM。
+- render-test 新增导出条断言：settled 文档两钮可用、流式读取中两钮禁用。
+
+### 修复
+
+- **CSS 收割把普通规则当分组规则丢弃**（本版导出管线开发中抓到）：CSS Nesting 之后 `CSSStyleRule` 自带（通常为空的）`cssRules`，按「有 cssRules 即分组」判断会把所有普通规则整个丢掉 —— 浏览器与 jsdom 皆然。改按 at-rule 头部分支（`@font-face` 收集并重写 url、`@keyframes` 丢弃、`@import` 折叠其规则、`@media`/`@supports`/`@layer` 递归重包裹、其余 `@page` 等跳过）。
+
 ## [1.16.0] — 2026-12-04
 
 ### 新增
