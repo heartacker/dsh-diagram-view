@@ -381,19 +381,57 @@ module.exports = function initSurfaces(deps) {
       : ({ children }) => children
 
     /**
-     * The document export bar: a sticky strip at the top of the .md
-     * preview with one action — ⤓ HTML downloads the single-file
-     * snapshot (diagrams and images embedded, offline-browsable; convert
-     * to PDF downstream however you like). It stays disabled while the
-     * file is still streaming in, and the transient note (busy / done /
-     * failed) clears itself.
+     * The document export action in the preview header: registered into
+     * the keyed slot sidebar.right.tab.document.action under this
+     * renderer's id, so the ⤓ HTML button sits in the host toolbar row
+     * (before the reload button) whenever the diagram-aware markdown
+     * renderer is the active implementation. Disabled while the file is
+     * still streaming in; the transient note (busy / done / failed)
+     * floats under the button and clears itself. The snapshot targets
+     * the live preview root through the DOM — the body stamps its stem
+     * onto the container.
      */
-    function DocumentExportBar({ t, streaming, note, busy, onExport }) {
-      return createElement('div', {
-        className: 'dsh-diagram-view-docexport',
-        role: 'toolbar',
-        'aria-label': t('document.export.bar'),
-      },
+    function DocumentHeaderExport({ content, t }) {
+      const streaming = content === null || typeof content !== 'object' || content.kind !== 'text' || content.eof !== true
+      const [note, setNote] = useState(null)
+      const busyRef = useRef(false)
+      useEffect(() => {
+        if (note === null || note === 'busy') return undefined
+        const timer = window.setTimeout(() => { setNote(null) }, 2200)
+        return () => { window.clearTimeout(timer) }
+      }, [note])
+      const onExport = () => {
+        if (busyRef.current === true) return
+        const root = document.querySelector('.dsh-diagram-view-document[data-export-stem]')
+        if (root === null) { setNote('failed'); return }
+        const stem = root.getAttribute('data-export-stem') ?? 'document'
+        busyRef.current = true
+        setNote('busy')
+        void (async () => {
+          // Paper mode regardless of the session theme (the flow the
+          // in-body bar used): force scheme-following fences light, wait
+          // for the SVGs to land, snapshot through the light cascade.
+          const restoreScheme = forceExportScheme('light')
+          try {
+            await waitForExportRerender()
+            const html = await buildStandaloneHtml(root, {
+              title: stem,
+              lang: t('document.export.lang'),
+            })
+            triggerDownload(stem + '.html', 'text/html', html)
+            setNote('done')
+          } catch (error) {
+            if (typeof console !== 'undefined' && typeof console.error === 'function') {
+              console.error('diagram-view: document export failed:', error)
+            }
+            setNote('failed')
+          } finally {
+            restoreScheme()
+            busyRef.current = false
+          }
+        })()
+      }
+      return createElement('span', { className: 'dsh-diagram-view-docexport-header' },
         note === null ? null : createElement('span', {
           className: note === 'failed'
             ? 'dsh-diagram-view-docexport-note dsh-diagram-view-docexport-note-error'
@@ -402,7 +440,7 @@ module.exports = function initSurfaces(deps) {
         createElement('button', {
           type: 'button',
           className: 'dsh-diagram-view-docexport-button',
-          disabled: busy === true || streaming === true,
+          disabled: busyRef.current === true || streaming === true,
           title: streaming === true ? t('document.export.waiting') : t('document.export.htmlHint'),
           onClick: onExport,
         }, '⤓ HTML'),
@@ -429,47 +467,10 @@ module.exports = function initSurfaces(deps) {
       // into the session gallery so preview pictures browse like diagrams.
       const documentRootRef = useRef(null)
       usePreviewImageGallery(documentRootRef, sessionId, primitives !== null)
-      // The export takes: one stem for the filename and print title, one
-      // transient note, and an in-flight guard so a double click cannot
-      // race two snapshots of a huge document.
+      // The export action lives in the host header (DocumentHeaderExport,
+      // registered in the action slot); the body only carries the stem for
+      // the filename and print title on its container.
       const stem = useMemo(() => documentStemFor(absolutePath), [absolutePath])
-      const [exportNote, setExportNote] = useState(null)
-      const exportingRef = useRef(false)
-      const streaming = content === null || typeof content !== 'object' || content.kind !== 'text' || content.eof !== true
-      useEffect(() => {
-        if (exportNote === null || exportNote === 'busy') return undefined
-        const timer = window.setTimeout(() => { setExportNote(null) }, 2200)
-        return () => { window.clearTimeout(timer) }
-      }, [exportNote])
-      const runExport = () => {
-        if (exportingRef.current === true || documentRootRef.current === null) return
-        exportingRef.current = true
-        setExportNote('busy')
-        void (async () => {
-          // Paper mode regardless of the session theme: force every
-          // scheme-following fence to re-render light, wait for the SVGs
-          // to land, then snapshot through the light cascade; restoring
-          // returns the session to its own theme.
-          const restoreScheme = forceExportScheme('light')
-          try {
-            await waitForExportRerender()
-            const html = await buildStandaloneHtml(documentRootRef.current, {
-              title: stem,
-              lang: t('document.export.lang'),
-            })
-            triggerDownload(stem + '.html', 'text/html', html)
-            setExportNote('done')
-          } catch (error) {
-            if (typeof console !== 'undefined' && typeof console.error === 'function') {
-              console.error('diagram-view: document export failed:', error)
-            }
-            setExportNote('failed')
-          } finally {
-            restoreScheme()
-            exportingRef.current = false
-          }
-        })()
-      }
       const pathImages = useMemo(() => ({
         resolve: value => markdownImageUrl(document.baseURI, absolutePath, value),
       }), [absolutePath])
@@ -504,14 +505,11 @@ module.exports = function initSurfaces(deps) {
       if (content === null || typeof content !== 'object' || content.kind !== 'text') {
         return documentFallback('', t('document.fallback') + ' — unexpected content', t)
       }
-      return createElement('div', { className: 'dsh-diagram-view-document', ref: documentRootRef },
-        createElement(DocumentExportBar, {
-          t,
-          streaming,
-          note: exportNote,
-          busy: exportingRef.current === true || exportNote === 'busy',
-          onExport: runExport,
-        }),
+      return createElement('div', {
+        className: 'dsh-diagram-view-document',
+        ref: documentRootRef,
+        'data-export-stem': stem,
+      },
         split === undefined ? null : createElement('div', { className: 'dsh-diagram-view-frontmatter' },
           createElement('pre', { className: 'dsh-diagram-view-frontmatter-source' }, split.source)),
         createElement(primitives.MarkdownDelegateProvider, { renderCode },
@@ -536,5 +534,5 @@ module.exports = function initSurfaces(deps) {
         createElement(MarkdownDiagramBodyInner, props))
     }
 
-    return { ChatMessageImages, ChatAlertAdaptor, PanelLibraryIcon, DiagramLibraryPanel, MarkdownDiagramBody }
+    return { ChatMessageImages, ChatAlertAdaptor, PanelLibraryIcon, DiagramLibraryPanel, MarkdownDiagramBody, DocumentHeaderExport }
 }

@@ -2,6 +2,12 @@
 
 本文件记录 @heartacker/dsh-diagram-view 的全部版本。格式参照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [SemVer](https://semver.org/lang/zh-CN/)。
 
+## [1.18.0] — 2026-12-14
+
+### 变更
+
+- **⤓ HTML 导出按钮移入文档预览头部工具栏**（适配 DSH 0.3 的新槽位）：注册 `sidebar.right.tab.document.action`（keyed，按激活渲染器 id 派发）—— 按钮出现在宿主头部一排（刷新按钮前），且**只在本插件的 Markdown 渲染器激活时显示**；正文顶部原有的粘性导出条移除。流式读取中禁用；瞬时状态（正在生成 / 已导出 / 失败）改为按钮下方的浮动气泡。
+
 ## [1.17.0] — 2026-12-11
 
 ### 新增

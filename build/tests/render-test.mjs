@@ -134,6 +134,7 @@ const exports = registrations[0].factory(spec => {
 const fenceComponents = new Map()
 let overlayComponent = null
 let documentBodyComponent = null
+let documentActionComponent = null
 let panelIconComponent = null
 let mainPanelComponent = null
 let alertAdaptorComponent = null
@@ -152,6 +153,7 @@ const ctx = {
       if (options.name === 'shell.overlay' && options.id === 'diagram-view.gallery') overlayComponent = component
       if (options.name === 'conversation.chat.message.images') messageImagesComponent = component
       if (options.name === 'sidebar.right.tab.document') documentBodyComponent = component
+      if (options.name === 'sidebar.right.tab.document.action') documentActionComponent = component
       if (options.name === 'sidebar.panellist') panelIconComponent = component
       if (options.name === 'main') mainPanelComponent = component
       if (options.name === 'shell.overlay' && options.id === 'diagram-view.chat-alerts') alertAdaptorComponent = component
@@ -326,18 +328,16 @@ await renderCase('document markdown body', documentBodyComponent, {
   t,
 }, 1500)
 
-// The export bar: present on a settled document with the button live,
-// disabled while the file is still streaming in.
+// The export action: the header component (action slot) shows a live
+// button on a settled document, disabled while the file streams in.
 {
   const mount = async content => {
     const host = window.document.createElement('div')
     window.document.body.appendChild(host)
     const root = createRoot(host)
-    root.render(React.createElement(documentBodyComponent, {
+    if (documentActionComponent === null) throw new Error('document action component not captured')
+    root.render(React.createElement(documentActionComponent, {
       content,
-      resourceAddress: 'dsh-resource://file/demo.md',
-      useResource: () => ({ value: { absolutePath: 'C:\\ws\\demo.md' } }),
-      sessionId: 's1',
       t,
     }))
     await new Promise(resolve => setTimeout(resolve, 300))
@@ -349,9 +349,9 @@ await renderCase('document markdown body', documentBodyComponent, {
     return { labels, disabled }
   }
   const settled = await mount({ kind: 'text', text: '# Hello\n', pages: [], eof: true })
-  console.log('--- document export bar ---')
+  console.log('--- document export action ---')
   console.log(' buttons:', JSON.stringify(settled.labels), '| disabled:', JSON.stringify(settled.disabled))
-  if (settled.labels.join(',') !== '⤓ HTML') throw new Error('export bar button missing: ' + JSON.stringify(settled.labels))
+  if (settled.labels.join(',') !== '⤓ HTML') throw new Error('export action button missing: ' + JSON.stringify(settled.labels))
   if (settled.disabled.some(value => value === true)) throw new Error('export button should be live on a settled document')
   const streaming = await mount({ kind: 'text', text: '# Hello\n', pages: [], eof: false })
   console.log(' streaming disabled:', JSON.stringify(streaming.disabled))
@@ -560,7 +560,7 @@ if (!fenceComponents.has('diagram') || !fenceComponents.has('plantuml') || !fenc
     children: React.createElement('pre', null, 'UML-RAW'),
     sessionId: 's1', t,
   }))
-  await new Promise(resolve => setTimeout(resolve, 400))
+  await new Promise(resolve => setTimeout(resolve, 900))
   // PlantUML defaults to the source view; opt into the preview first.
   let htmlBefore = host.innerHTML
   const sourceFirst = htmlBefore.includes('UML-RAW') === true
@@ -568,7 +568,7 @@ if (!fenceComponents.has('diagram') || !fenceComponents.has('plantuml') || !fenc
     .find(button => button.textContent === 'card.preview')
   if (previewButton === undefined) throw new Error('preview toggle button not found')
   previewButton.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
-  await new Promise(resolve => setTimeout(resolve, 400))
+  await new Promise(resolve => setTimeout(resolve, 900))
   const html = host.innerHTML
   const img = /<img[^>]*src="(https:\/\/www\.plantuml\.com\/plantuml\/svg\/[^"]*)"/.exec(html)
   console.log('--- uml alias with stubbed compression ---')

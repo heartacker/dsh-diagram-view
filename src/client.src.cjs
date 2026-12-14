@@ -66,7 +66,7 @@ window.__ModuleLoader__.load({
       PlantUmlFenceLayer, GraphvizFenceLayer, MarkmapFenceLayer, AbcFenceLayer, SmilesFenceLayer, ImageFenceLayer,
     } = fences
     const { GalleryOverlay } = gallery
-    const { ChatMessageImages, ChatAlertAdaptor, PanelLibraryIcon, DiagramLibraryPanel, MarkdownDiagramBody } = surfaces
+    const { ChatMessageImages, ChatAlertAdaptor, PanelLibraryIcon, DiagramLibraryPanel, MarkdownDiagramBody, DocumentHeaderExport } = surfaces
 
     return {
       inject: ['slots', 'locale', 'theme', 'documentPreviews'],
@@ -215,6 +215,18 @@ window.__ModuleLoader__.load({
           // declared hook injection.
           props => createElement(MarkdownDiagramBody, { ...props, schemeSource }),
         )), 'diagram-view: document preview body')
+        // The export button rides the host document toolbar: the keyed
+        // action slot dispatches by the active renderer's id, so the ⤓
+        // HTML control appears in the header row only while this plugin's
+        // markdown renderer owns the preview.
+        ctx.effect(() => ctx.slots.inject('sidebar.right.tab.document.action', () => ctx.slots.register(
+          {
+            name: 'sidebar.right.tab.document.action',
+            key: DOCUMENT_MARKDOWN_ID,
+            locale: NS,
+          },
+          props => createElement(DocumentHeaderExport, props),
+        )), 'diagram-view: document export header action')
         // A read-only diagnostics provider for live inspection through the
         // client Cordis inspect registry: what the platform's module table
         // resolves on this page, and what the document preview captured.

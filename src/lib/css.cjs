@@ -78,7 +78,8 @@ const LAYER_CSS = `
 .dsh-diagram-view-callout[data-type="caution"]{border-left-color:var(--dsw-alias-state-error-primary)}
 .dsh-diagram-view-callout[data-type="caution"] .dsh-diagram-view-callout-icon,.dsh-diagram-view-callout[data-type="caution"] .dsh-diagram-view-callout-label{color:var(--dsw-alias-state-error-primary)}
 .dsh-diagram-view-document{min-width:0;padding:10px 12px;font-family:var(--dsw-font,inherit);white-space:normal}
-.dsh-diagram-view-docexport{position:sticky;top:0;z-index:6;display:flex;align-items:center;justify-content:flex-end;gap:8px;margin:-10px -12px 10px;padding:6px 12px;background:var(--dsw-alias-bg-layer-1);border-bottom:1px solid var(--dsw-alias-border-l1)}
+.dsh-diagram-view-docexport-header{position:relative;display:inline-flex}
+.dsh-diagram-view-docexport-header .dsh-diagram-view-docexport-note{position:absolute;top:calc(100% + 6px);right:0;z-index:8;white-space:nowrap;padding:4px 8px;background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l1);border-radius:7px;box-shadow:0 6px 18px rgba(0,0,0,.16)}
 .dsh-diagram-view-docexport-note{font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}
 .dsh-diagram-view-docexport-note-error{color:var(--dsw-alias-state-error-primary)}
 .dsh-diagram-view-docexport-button{display:inline-flex;align-items:center;justify-content:center;gap:4px;height:26px;padding:0 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:7px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font-size:12px;line-height:1;cursor:pointer}
