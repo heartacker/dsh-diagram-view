@@ -23,7 +23,7 @@ const CALLOUT_LAYER_ID = 'dsh-diagram-view/fence/callout'
 /** Slot-layer id of the math fence. */
 const MATH_LAYER_ID = 'dsh-diagram-view/fence/math'
 
-/** Sidebar panel id shared by the panel-list icon and the main panel key. */
+/** Panel id for the session-level library view tab (conversation.view). */
 const PANEL_ID = 'diagrams'
 
 /** Slot-layer id of the PlantUML fence. */

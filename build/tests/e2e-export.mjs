@@ -35,6 +35,7 @@ const harnessPage = () => '<!doctype html>\n' + [
   'body{margin:0;font-family:system-ui;--dsw-alias-bg-layer-1:#f4f5f7;--dsw-alias-label-primary:#1c1e21}',
   'body[data-ds-dark-theme]{--dsw-alias-bg-layer-1:#15171a;--dsw-alias-label-primary:#e8e9ea}',
   '</style></head><body>',
+  '<div id="doc-actions"></div>',
   '<div id="doc"></div>',
   '<script>window.__ModuleLoader__ = { load: function (r) { window.__registration = r } }</scr' + 'ipt>',
   '<script src="/react.js"></scr' + 'ipt>',
@@ -97,6 +98,7 @@ const harnessPage = () => '<!doctype html>\n' + [
   '    FenceMathBlock: function (props) { return React.createElement("div", { "data-stub-math": "true" }, String(props.code).slice(0, 40)) },',
   '  }',
   '  var documentBodyComponent = null',
+  '  var documentActionComponent = null',
   '  document.body.setAttribute("data-ds-dark-theme", "")',
   '  var ctx = {',
   '    effect: function (callback) { callback(); return function () {} },',
@@ -108,6 +110,7 @@ const harnessPage = () => '<!doctype html>\n' + [
   '      inject: function (name, register) { register() },',
   '      register: function (options, component) {',
   '        if (options.name === "sidebar.right.tab.document") documentBodyComponent = component',
+  '        if (options.name === "sidebar.right.tab.document.action") documentActionComponent = component',
   '        return function () {}',
   '      },',
   '    },',
@@ -119,14 +122,18 @@ const harnessPage = () => '<!doctype html>\n' + [
   '  })',
   '  exports.apply(ctx)',
   '  if (documentBodyComponent === null) throw new Error("document body component not captured")',
+  '  if (documentActionComponent === null) throw new Error("document action component not captured")',
   '  var t = function (key, params) { return key + (params === undefined ? "" : " " + JSON.stringify(params)) }',
-  '  createRoot(document.getElementById("doc")).render(React.createElement(documentBodyComponent, {',
-  '    content: { kind: "text", text: ' + JSON.stringify(demoText) + ', pages: [], eof: true },',
+  '  var content = { kind: "text", text: ' + JSON.stringify(demoText) + ', pages: [], eof: true }',
+  '  var previewProps = {',
+  '    content: content,',
   '    resourceAddress: "dsh-resource://file/demo.md",',
   '    useResource: function () { return { value: { absolutePath: "C:\\\\ws\\\\demo.md" } } },',
   '    sessionId: "s1",',
   '    t: t,',
-  '  }))',
+  '  }',
+  '  createRoot(document.getElementById("doc")).render(React.createElement(documentBodyComponent, previewProps))',
+  '  createRoot(document.getElementById("doc-actions")).render(React.createElement(documentActionComponent, { content: content, t: t }))',
   '})()',
   '</scr' + 'ipt>',
   '</body></html>',
@@ -176,14 +183,25 @@ try {
   // Every demo.md fence family settles into a rendered card. Seven SVG
   // families render (mermaid/echarts/wavedrom/dot/markmap/abc/smiles);
   // math is KaTeX-less stub markup here and plantuml stays source-first.
-  await page.waitForFunction(() => {
+  // Node-side bounded poll: page.waitForFunction's in-page polling proved
+  // unreliable for this page in some environments (predicate true while the
+  // waiter never resolves), so the settle check evaluates explicitly.
+  const waitForSettled = async (predicate, timeoutMs) => {
+    const deadline = Date.now() + timeoutMs
+    for (;;) {
+      if (await page.evaluate(predicate)) return
+      if (Date.now() > deadline) throw new Error('preview did not settle within ' + timeoutMs + 'ms')
+      await new Promise(resolve => setTimeout(resolve, 250))
+    }
+  }
+  await waitForSettled(() => {
     const doc = document.getElementById('doc')
     if (doc === null) return false
     return doc.querySelectorAll('.dsh-diagram-view-frame').length >= 9
       && doc.querySelectorAll('svg').length >= 7
       && doc.querySelectorAll('img').length >= 1
-      && doc.querySelector('.dsh-diagram-view-docexport-button') !== null
-  }, null, { timeout: 60000 })
+      && document.querySelector('.dsh-diagram-view-docexport-button') !== null
+  }, 60000)
   const liveStats = await page.evaluate(() => ({
     frames: document.querySelectorAll('.dsh-diagram-view-frame').length,
     svgs: document.querySelectorAll('svg').length,

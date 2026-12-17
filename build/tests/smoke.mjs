@@ -76,7 +76,7 @@ console.log('effects:', effects.join(' | '))
 console.log('document preview definitions:', documentDefinitions.map(d => d.id + ' (' + d.priority + ')').join(', '))
 console.log('slot registrations:')
 for (const reg of registrations) console.log(' ', JSON.stringify(reg))
-if (registrations.length !== 24) throw new Error('expected 24 slot registrations, got ' + registrations.length)
+if (registrations.length !== 22) throw new Error('expected 22 slot registrations, got ' + registrations.length)
 const fenceMermaid = registrations.find(reg => reg.slot === 'conversation.chat.markdown.fence' && reg.key === 'mermaid')
 const documentAction = registrations.find(reg => reg.slot === 'sidebar.right.tab.document.action' && reg.key === 'dsh-diagram-view/document/markdown')
 if (documentAction === undefined) throw new Error('the document export action should register under the markdown renderer key')
@@ -88,9 +88,7 @@ const fenceCallout = registrations.find(reg => reg.slot === 'conversation.chat.m
 const fenceMath = registrations.find(reg => reg.slot === 'conversation.chat.markdown.fence' && reg.key === 'math')
 const documentBody = registrations.find(reg => reg.slot === 'sidebar.right.tab.document')
 const overlay = registrations.find(reg => reg.slot === 'shell.overlay')
-const panelIcon = registrations.find(reg => reg.slot === 'sidebar.panellist')
-const mainPanel = registrations.find(reg => reg.slot === 'main')
-for (const [name, reg] of Object.entries({ fenceMermaid, fenceEcharts, fenceEchart, fenceChart, fenceWavedrom, fenceCallout, fenceMath, documentBody, overlay, panelIcon, mainPanel })) {
+for (const [name, reg] of Object.entries({ fenceMermaid, fenceEcharts, fenceEchart, fenceChart, fenceWavedrom, fenceCallout, fenceMath, documentBody, overlay })) {
   if (reg === undefined) throw new Error('missing registration: ' + name)
   if (reg.isComponent !== true) throw new Error('component is not a function: ' + name)
 }
@@ -101,8 +99,6 @@ if (fenceCallout.id !== 'dsh-diagram-view/fence/callout') throw new Error('callo
 if (fenceMath.id !== 'dsh-diagram-view/fence/math') throw new Error('math layer id wrong')
 if (documentBody.key !== 'dsh-diagram-view/document/markdown') throw new Error('document body key wrong')
 if (overlay.id !== 'diagram-view.gallery') throw new Error('overlay registration wrong')
-if (panelIcon.id !== 'diagrams' || panelIcon.order !== 20) throw new Error('panel icon registration wrong')
-if (mainPanel.key !== 'diagrams') throw new Error('main panel registration wrong')
 const fenceDiagram = registrations.find(reg => reg.slot === 'conversation.chat.markdown.fence' && reg.key === 'diagram')
 const fencePlantuml = registrations.find(reg => reg.slot === 'conversation.chat.markdown.fence' && (reg.key === 'plantuml' || reg.key === 'uml'))
 if (fenceDiagram === undefined || fencePlantuml === undefined) throw new Error('diagram/plantuml fence registrations missing')

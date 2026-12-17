@@ -2,6 +2,16 @@
 
 本文件记录 @heartacker/dsh-diagram-view 的全部版本。格式参照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [SemVer](https://semver.org/lang/zh-CN/)。
 
+## [1.19.0] — 2026-12-17
+
+### 变更
+
+- **图库收敛为会话级单入口**：移除侧栏面板列表的「图库」图标与 `main` 主面板注册（不再占用 `sidebar.panellist` / `main` 槽位），图库只保留会话头部「对话 | 轨迹」右侧的第三个 tab（`conversation.view`）—— 图库是会话级的浏览入口，不再出现在应用侧栏。同一组件不变：按会话分组、标题/源码搜索、点击卡片直达画廊；画廊、11 种围栏渲染与文档预览导出均不受影响。
+
+### 修复
+
+- **导出 E2E 适配 1.18.0 的头部导出槽位**：测试 harness 此前只挂载 `sidebar.right.tab.document` 正文组件，而 1.18.0 起 ⤓ HTML 按钮已移入 `sidebar.right.tab.document.action` 头部槽位、正文粘性条移除 —— 按钮在测试页缺席，settle 断言（含 `doc.querySelector('.dsh-diagram-view-docexport-button')` 作用域错误）必然超时。现 harness 同步挂载头部槽位（与宿主一致），断言改为在 `document` 上找头部按钮，等待改为 Node 侧有界轮询。**1.18.0 起 CI 的导出 E2E 实际一直是红的，本版转绿。**
+
 ## [1.18.0] — 2026-12-14
 
 ### 变更

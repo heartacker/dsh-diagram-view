@@ -66,7 +66,7 @@ window.__ModuleLoader__.load({
       PlantUmlFenceLayer, GraphvizFenceLayer, MarkmapFenceLayer, AbcFenceLayer, SmilesFenceLayer, ImageFenceLayer,
     } = fences
     const { GalleryOverlay } = gallery
-    const { ChatMessageImages, ChatAlertAdaptor, PanelLibraryIcon, DiagramLibraryPanel, MarkdownDiagramBody, DocumentHeaderExport } = surfaces
+    const { ChatMessageImages, ChatAlertAdaptor, DiagramLibraryPanel, MarkdownDiagramBody, DocumentHeaderExport } = surfaces
 
     return {
       inject: ['slots', 'locale', 'theme', 'documentPreviews'],
@@ -166,22 +166,10 @@ window.__ModuleLoader__.load({
             ...extra,
           }, layer))
         }
-        // The diagram library: an icon in the sidebar panel list (beside
-        // Conversation / Schedules / Plugins) whose central panel browses
-        // every registered diagram across sessions.
-        ctx.effect(() => ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
-          name: 'sidebar.panellist',
-          id: PANEL_ID,
-          order: 20,
-          label: () => boundT('panel.title'),
-        }, PanelLibraryIcon)), 'diagram-view: library panel icon')
-        ctx.effect(() => ctx.slots.inject('main', () => ctx.slots.register({
-          name: 'main',
-          key: PANEL_ID,
-          locale: NS,
-        }, DiagramLibraryPanel)), 'diagram-view: library panel')
         // The session's View tab row (Chat | Trajectory | ...): the library
         // joins as a view beside the shipped ones, to the right of Trajectory.
+        // The library is session-level: it lives inside the session view,
+        // never in the app sidebar.
         ctx.effect(() => ctx.slots.inject('conversation.view', () => ctx.slots.register({
           name: 'conversation.view',
           id: PANEL_ID,

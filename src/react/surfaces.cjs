@@ -1,7 +1,7 @@
 /**
  * Host surfaces beyond the fence stack: chat message image groups, the
  * chat-side GitHub alert adaptor, the diagram library (sidebar icon +
- * main panel + session view tab), and the diagram-aware workspace
+ * session view tab), and the diagram-aware workspace
  * Markdown document preview.
  */
 module.exports = function initSurfaces(deps) {
@@ -18,30 +18,6 @@ module.exports = function initSurfaces(deps) {
     const { triggerDownload, fileNameFor, escapeHtml } = download
     const { documentStemFor, buildStandaloneHtml } = exportdoc
     const { fallbackT } = i18n
-
-    /**
-     * Panel-list icon: a 2x2 diagram grid; the fourth cell carries a small
-     * wave to read as "diagrams", not "apps". currentColor follows the
-     * sidebar's own icon tinting, active adds weight.
-     */
-    function PanelLibraryIcon({ size = 24, active }) {
-      return createElement('svg', {
-        width: size,
-        height: size,
-        viewBox: '0 0 24 24',
-        fill: 'none',
-        stroke: 'currentColor',
-        strokeWidth: active === true ? 2 : 1.6,
-        strokeLinecap: 'round',
-        strokeLinejoin: 'round',
-        'aria-hidden': 'true',
-      },
-        createElement('rect', { x: 3, y: 3, width: 7.5, height: 7.5, rx: 1.6 }),
-        createElement('rect', { x: 13.5, y: 3, width: 7.5, height: 7.5, rx: 1.6 }),
-        createElement('rect', { x: 3, y: 13.5, width: 7.5, height: 7.5, rx: 1.6 }),
-        createElement('path', { d: 'M14 19.5c1-2.6 2.2-2.6 3 0 .8 2.4 2.2 2.4 3-1.5' }),
-      )
-    }
 
     /**
      * Message image groups in the chat flow. The host hands durable
@@ -534,5 +510,5 @@ module.exports = function initSurfaces(deps) {
         createElement(MarkdownDiagramBodyInner, props))
     }
 
-    return { ChatMessageImages, ChatAlertAdaptor, PanelLibraryIcon, DiagramLibraryPanel, MarkdownDiagramBody, DocumentHeaderExport }
+    return { ChatMessageImages, ChatAlertAdaptor, DiagramLibraryPanel, MarkdownDiagramBody, DocumentHeaderExport }
 }

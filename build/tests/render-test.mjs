@@ -135,8 +135,6 @@ const fenceComponents = new Map()
 let overlayComponent = null
 let documentBodyComponent = null
 let documentActionComponent = null
-let panelIconComponent = null
-let mainPanelComponent = null
 let alertAdaptorComponent = null
 let libraryViewComponent = null
 let messageImagesComponent = null
@@ -154,8 +152,6 @@ const ctx = {
       if (options.name === 'conversation.chat.message.images') messageImagesComponent = component
       if (options.name === 'sidebar.right.tab.document') documentBodyComponent = component
       if (options.name === 'sidebar.right.tab.document.action') documentActionComponent = component
-      if (options.name === 'sidebar.panellist') panelIconComponent = component
-      if (options.name === 'main') mainPanelComponent = component
       if (options.name === 'shell.overlay' && options.id === 'diagram-view.chat-alerts') alertAdaptorComponent = component
       if (options.name === 'conversation.view') libraryViewComponent = component
       return () => {}
@@ -166,8 +162,7 @@ exports.apply(ctx)
 console.log('fence keys:', [...fenceComponents.keys()].join(', '),
   '| overlay:', overlayComponent !== null,
   '| document body:', documentBodyComponent !== null,
-  '| panel icon:', panelIconComponent !== null,
-  '| main panel:', mainPanelComponent !== null)
+  '| library view tab:', libraryViewComponent !== null)
 
 const captured = []
 const originalError = console.error
@@ -269,36 +264,6 @@ if (mathFence === undefined) throw new Error('math fence component not captured'
   console.log('--- math fence while streaming ---')
   console.log(' fallback used:', html.includes('MATH-FALLBACK'), '| stub-math:', html.includes('data-stub-math'))
   if (!html.includes('MATH-FALLBACK')) throw new Error('streaming math should fall back to children')
-  root.unmount()
-  host.remove()
-}
-
-if (panelIconComponent === null || mainPanelComponent === null) throw new Error('panel components not captured')
-{
-  const host = window.document.createElement('div')
-  window.document.body.appendChild(host)
-  const root = createRoot(host)
-  root.render(React.createElement(panelIconComponent, { size: 20, active: true }))
-  await new Promise(resolve => setTimeout(resolve, 100))
-  const html = host.innerHTML
-  console.log('--- panel icon ---')
-  console.log(' svg:', html.includes('<svg'), '| size attr:', html.includes('width="20"'))
-  if (!html.includes('<svg')) throw new Error('panel icon did not render an svg')
-  root.unmount()
-  host.remove()
-}
-{
-  const host = window.document.createElement('div')
-  window.document.body.appendChild(host)
-  const root = createRoot(host)
-  root.render(React.createElement(mainPanelComponent, { t }))
-  await new Promise(resolve => setTimeout(resolve, 150))
-  const html = host.innerHTML
-  console.log('--- library panel (empty store) ---')
-  console.log(' empty state:', html.includes('dsh-diagram-view-library-empty'),
-    '| search box:', html.includes('dsh-diagram-view-library-search'),
-    '| title:', /dsh-diagram-view-library-title[^>]*>([^<]*)</.exec(html)?.[1] ?? 'none')
-  if (!html.includes('dsh-diagram-view-library-empty')) throw new Error('library panel should show the empty state')
   root.unmount()
   host.remove()
 }
@@ -687,9 +652,11 @@ if (libraryViewComponent === null) throw new Error('library view tab not capture
   await new Promise(resolve => setTimeout(resolve, 150))
   const html = host.innerHTML
   console.log('--- library view tab ---')
-  console.log(' renders the library:', html.includes('dsh-diagram-view-library'),
-    '| empty state:', html.includes('dsh-diagram-view-library-empty'))
+  console.log(' renders the library:', html.includes('dsh-diagram-view-library'))
   if (!html.includes('dsh-diagram-view-library')) throw new Error('conversation.view entry should render the library panel')
+  if (!html.includes('dsh-diagram-view-library-empty')) throw new Error('library panel should show the empty state')
+  if (!html.includes('dsh-diagram-view-library-search')) throw new Error('library panel should show the search box')
+  if (!/dsh-diagram-view-library-title[^>]*>([^<]*)</.test(html)) throw new Error('library panel should show its title')
   root.unmount()
   host.remove()
 }
